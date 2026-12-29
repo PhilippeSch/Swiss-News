@@ -1,10 +1,10 @@
 # Swiss News Watch App
 
-A native watchOS app that aggregates and displays news from major Swiss news sources directly on your Apple Watch. Stay informed with the latest headlines, sports, culture, and knowledge articles from SRF, NZZ, and 20 Minuten.
+A native watchOS app that aggregates and displays news from major Swiss news sources directly on your Apple Watch. Stay informed with the latest headlines, sports, culture, and knowledge articles from SRF, NZZ, 20 Minuten, Le Temps, 24 heures, and RSI.
 
 ## Features
 
-- 📰 **Multiple News Sources**: Access news from SRF, NZZ, and 20 Minuten
+- 📰 **Multiple News Sources**: Access news from SRF, NZZ, 20 Minuten, Le Temps, 24 heures, and RSI
 - 🏷️ **Categorized Content**: Browse news organized by News, Sports, Culture, and Knowledge
 - 🌍 **Multi-language Support**: Available in German, English, French, and Italian
 - ⏰ **Time-based Filtering**: Filter articles by time period (24h, 48h, 72h, or no limit)
@@ -17,6 +17,9 @@ A native watchOS app that aggregates and displays news from major Swiss news sou
 - **SRF** (Schweizer Radio und Fernsehen)
 - **NZZ** (Neue Zürcher Zeitung)
 - **20 Minuten**
+- **Le Temps**
+- **24 heures**
+- **RSI** (Radiotelevisione svizzera)
 
 ## Requirements
 
