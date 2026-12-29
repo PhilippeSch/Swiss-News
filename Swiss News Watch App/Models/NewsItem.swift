@@ -1,9 +1,10 @@
 import Foundation
+import SwiftSoup
 
 struct NewsItem: Identifiable, Equatable, Sendable, Codable {
     let title: String
     let description: String
-    /// HTML stripped and whitespace collapsed, derived once at init.
+    /// HTML stripped, entities decoded and whitespace collapsed, derived once at init.
     let cleanDescription: String
     let pubDate: Date
     let link: String
@@ -26,13 +27,15 @@ struct NewsItem: Identifiable, Equatable, Sendable, Codable {
     private static let htmlTagRegex = try! NSRegularExpression(pattern: "<[^>]+>")
     private static let whitespaceRegex = try! NSRegularExpression(pattern: "\\s+")
 
-    /// Removes HTML markup and collapses runs of whitespace into single spaces.
+    /// Removes HTML markup, decodes entities such as `&nbsp;` and collapses runs
+    /// of whitespace into single spaces.
     static func stripHTML(from description: String) -> String {
         let range = NSRange(description.startIndex..., in: description)
         let withoutTags = htmlTagRegex.stringByReplacingMatches(in: description, range: range, withTemplate: "")
+        let decoded = (try? Entities.unescape(withoutTags)) ?? withoutTags
         let collapsed = whitespaceRegex.stringByReplacingMatches(
-            in: withoutTags,
-            range: NSRange(withoutTags.startIndex..., in: withoutTags),
+            in: decoded,
+            range: NSRange(decoded.startIndex..., in: decoded),
             withTemplate: " "
         )
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)

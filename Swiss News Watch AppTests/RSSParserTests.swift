@@ -255,6 +255,50 @@ final class RSSParserTests: XCTestCase {
         XCTAssertEqual(items.first?.pubDate, expected)
     }
 
+    /// 24 heures publishes ISO 8601 instead of RFC 822.
+    func testParsesPubDateFromISO8601() async throws {
+        let items = try await parseTestFeed(feed(withItemBody: """
+            <title>Mit Millisekunden</title>
+            <pubDate>2026-12-29T16:21:15.000Z</pubDate>
+            <guid>g1</guid>
+        </item>
+        <item>
+            <title>Ohne Millisekunden</title>
+            <pubDate>2026-12-29T17:21:15+01:00</pubDate>
+            <guid>g2</guid>
+        """))
+
+        let expected = Date(timeIntervalSince1970: 1_798_561_275)
+        XCTAssertEqual(items.map(\.pubDate), [expected, expected])
+    }
+
+    /// The 20 Minuten feeds occasionally carry a broken video entry that has
+    /// no title, an "Invalid Date" and a link to /undefined.
+    func testItemWithoutTitleIsDropped() async throws {
+        let items = try await parseTestFeed(feed(withItemBody: """
+            <link>https://www.20min.ch/undefined</link>
+            <guid>https://www.20min.ch/undefined</guid>
+            <pubDate>Invalid Date</pubDate>
+        </item>
+        <item>
+            <title>Titel</title>
+            <guid>g1</guid>
+        """))
+
+        XCTAssertEqual(items.map(\.guid), ["g1"])
+    }
+
+    /// Le Temps escapes its descriptions twice, so entities survive the XML parse.
+    func testCleanDescriptionDecodesHTMLEntities() async throws {
+        let items = try await parseTestFeed(feed(withItemBody: """
+            <title>Titel</title>
+            <description><![CDATA[<p>L&#39;art &amp; la vie&nbsp;: 1 &lt; 2</p>]]></description>
+            <guid>g1</guid>
+        """))
+
+        XCTAssertEqual(items.first?.cleanDescription, "L'art & la vie : 1 < 2")
+    }
+
     func testCleanDescriptionStripsMarkupAndCollapsesWhitespace() async throws {
         let items = try await parseTestFeed(feed(withItemBody: """
             <title>Titel</title>
@@ -280,6 +324,7 @@ final class RSSParserTests: XCTestCase {
 
     func testImageUrlFallsBackThroughMediaThumbnailAndEnclosure() async throws {
         let mediaThumbnail = try await parseTestFeed(feed(withItemBody: """
+            <title>Titel</title>
             <description>Kein Bild im Text</description>
             <media:thumbnail url="https://cdn.test/thumb.jpg"/>
             <enclosure url="https://cdn.test/enclosure.jpg" type="image/jpeg"/>
@@ -288,6 +333,7 @@ final class RSSParserTests: XCTestCase {
         XCTAssertEqual(mediaThumbnail.first?.imageUrl?.absoluteString, "https://cdn.test/thumb.jpg")
 
         let enclosureOnly = try await parseTestFeed(feed(withItemBody: """
+            <title>Titel</title>
             <description>Kein Bild im Text</description>
             <enclosure url="https://cdn.test/enclosure.jpg" type="image/jpeg"/>
             <guid>g1</guid>
@@ -297,6 +343,7 @@ final class RSSParserTests: XCTestCase {
 
     func testImageUrlIsNilWhenFeedCarriesNoImage() async throws {
         let items = try await parseTestFeed(feed(withItemBody: """
+            <title>Titel</title>
             <description>Nur Text</description>
             <guid>g1</guid>
         """))
@@ -305,6 +352,7 @@ final class RSSParserTests: XCTestCase {
 
     func testWebPImageIsRewrittenToJPEGForWatchOS() async throws {
         let items = try await parseTestFeed(feed(withItemBody: """
+            <title>Titel</title>
             <description>Text</description>
             <media:content url="https://cdn.test/bild.webp" type="image/webp"/>
             <guid>g1</guid>
@@ -314,6 +362,7 @@ final class RSSParserTests: XCTestCase {
 
     func testDescriptionNoLongerCarriesSyntheticEnclosure() async throws {
         let items = try await parseTestFeed(feed(withItemBody: """
+            <title>Titel</title>
             <description>Text</description>
             <enclosure url="https://cdn.test/bild.jpg" type="image/jpeg"/>
             <guid>g1</guid>

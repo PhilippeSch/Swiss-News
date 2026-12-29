@@ -52,7 +52,7 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
         }
     }
     
-    /// RFC-822 dates as used by every feed we consume. Reused across items —
+    /// RFC-822 dates as used by most feeds we consume. Reused across items —
     /// `DateFormatter` is expensive to create and parsing runs on a single
     /// thread per `XMLParser` run.
     private static let pubDateFormatter: DateFormatter = {
@@ -61,6 +61,13 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
         return formatter
     }()
+
+    /// 24 heures publishes ISO 8601 dates instead, with milliseconds.
+    private static func parsePubDate(_ string: String) -> Date? {
+        pubDateFormatter.date(from: string)
+            ?? (try? Date(string, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
+            ?? (try? Date(string, strategy: .iso8601))
+    }
 
     private static let imageTagRegex = try! NSRegularExpression(pattern: "<img[^>]+src=\"([^\"]+)\"")
 
@@ -82,10 +89,17 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
         if elementName == "item" {
-            let pubDate = Self.pubDateFormatter.date(from: currentPubDate.trimmingCharacters(in: .whitespacesAndNewlines)) ?? Date()
+            parsingItem = false
+
+            // The 20 Minuten feeds occasionally carry a broken entry without a
+            // title, linking to /undefined. There is nothing to show for it.
+            let title = currentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !title.isEmpty else { return }
+
+            let pubDate = Self.parsePubDate(currentPubDate.trimmingCharacters(in: .whitespacesAndNewlines)) ?? Date()
 
             let newsItem = NewsItem(
-                title: currentTitle.trimmingCharacters(in: .whitespacesAndNewlines),
+                title: title,
                 description: currentDescription.trimmingCharacters(in: .whitespacesAndNewlines),
                 pubDate: pubDate,
                 link: currentLink.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -93,7 +107,6 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
                 imageUrl: currentImageUrl
             )
             newsItems.append(newsItem)
-            parsingItem = false
         }
     }
 } 
