@@ -92,27 +92,27 @@ struct NewsCategory: Identifiable, Codable, Hashable {
         NewsCategory(id: "nzz_culture_all", title: "Feuilleton", feedURL: "https://www.nzz.ch/feuilleton.rss", group: .culture, sourceId: "nzz"),
         
         // 20 Minuten News Group
-        NewsCategory(id: "20min_news_all", title: "News", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/front", group: .news, sourceId: "20min"),
-        NewsCategory(id: "20min_news_swiss", title: "Schweiz", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/schweiz", group: .news, sourceId: "20min"),
-        NewsCategory(id: "20min_news_international", title: "International", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/ausland", group: .news, sourceId: "20min"),
-        NewsCategory(id: "20min_news_economy", title: "Wirtschaft", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/wirtschaft", group: .news, sourceId: "20min"),
-        NewsCategory(id: "20min_news_digital", title: "Digital", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/digital", group: .news, sourceId: "20min"),
+        NewsCategory(id: "20min_news_all", title: "News", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/front", group: .news, sourceId: "20min"),
+        NewsCategory(id: "20min_news_swiss", title: "Schweiz", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/schweiz", group: .news, sourceId: "20min"),
+        NewsCategory(id: "20min_news_international", title: "International", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/ausland", group: .news, sourceId: "20min"),
+        NewsCategory(id: "20min_news_economy", title: "Wirtschaft", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/wirtschaft", group: .news, sourceId: "20min"),
+        NewsCategory(id: "20min_news_digital", title: "Digital", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/digital", group: .news, sourceId: "20min"),
         
         // 20 Minuten Sport Group
-        NewsCategory(id: "20min_sport_all", title: "Sport", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/sport", group: .sport, sourceId: "20min"),
-        NewsCategory(id: "20min_sport_football", title: "Fussball", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/sport/fussball", group: .sport, sourceId: "20min"),
-        NewsCategory(id: "20min_sport_hockey", title: "Eishockey", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/sport/eishockey", group: .sport, sourceId: "20min"),
-        NewsCategory(id: "20min_sport_winter", title: "Wintersport", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/sport/wintersport", group: .sport, sourceId: "20min"),
-        NewsCategory(id: "20min_sport_tennis", title: "Tennis", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/sport/tennis", group: .sport, sourceId: "20min"),
-        NewsCategory(id: "20min_sport_motorsport", title: "Motorsport", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/sport/motorsport", group: .sport, sourceId: "20min"),
-        NewsCategory(id: "20min_sport_more", title: "Weitere Sportarten", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/sport/weitere-sportarten", group: .sport, sourceId: "20min"),
+        NewsCategory(id: "20min_sport_all", title: "Sport", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/sport", group: .sport, sourceId: "20min"),
+        NewsCategory(id: "20min_sport_football", title: "Fussball", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/sport/fussball", group: .sport, sourceId: "20min"),
+        NewsCategory(id: "20min_sport_hockey", title: "Eishockey", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/sport/eishockey", group: .sport, sourceId: "20min"),
+        NewsCategory(id: "20min_sport_winter", title: "Wintersport", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/sport/wintersport", group: .sport, sourceId: "20min"),
+        NewsCategory(id: "20min_sport_tennis", title: "Tennis", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/sport/tennis", group: .sport, sourceId: "20min"),
+        NewsCategory(id: "20min_sport_motorsport", title: "Motorsport", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/sport/motorsport", group: .sport, sourceId: "20min"),
+        NewsCategory(id: "20min_sport_more", title: "Weitere Sportarten", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/sport/weitere-sportarten", group: .sport, sourceId: "20min"),
         
         // 20 Minuten Knowledge Group
-        NewsCategory(id: "20min_knowledge_all", title: "Wissen", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/wissen", group: .knowledge, sourceId: "20min"),
-        NewsCategory(id: "20min_knowledge_health", title: "Gesundheit", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/gesundheit", group: .knowledge, sourceId: "20min"),
+        NewsCategory(id: "20min_knowledge_all", title: "Wissen", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/wissen", group: .knowledge, sourceId: "20min"),
+        NewsCategory(id: "20min_knowledge_health", title: "Gesundheit", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/gesundheit", group: .knowledge, sourceId: "20min"),
         
         // 20 Minuten Culture Group
-        NewsCategory(id: "20min_culture_people", title: "People", feedURL: "https://partner-feeds.beta.20min.ch/rss/20minuten/people", group: .culture, sourceId: "20min"),
+        NewsCategory(id: "20min_culture_people", title: "People", feedURL: "https://partner-feeds.20min.ch/rss/20minuten/people", group: .culture, sourceId: "20min"),
         
         // RSI News Group
         NewsCategory(id: "rsi_news_all", title: "Info", feedURL: "https://www.rsi.ch/info/?f=rss", group: .news, sourceId: "rsi"),

@@ -48,6 +48,13 @@ final class ModelTests: XCTestCase {
         }
     }
 
+    /// The beta host was switched off, which broke every 20 Minuten feed.
+    func testNoCategoryUsesABetaHost() {
+        let beta = NewsCategory.available.filter { URL(string: $0.feedURL)?.host()?.contains("beta") == true }
+
+        XCTAssertTrue(beta.isEmpty, "Feeds on a beta host: \(beta.map(\.id))")
+    }
+
     func testSettingsDefaultValues() {
         let settings = Settings()
         XCTAssertEqual(settings.cutoffHours, 48.0)
