@@ -94,6 +94,23 @@ final class RSSParserTests: XCTestCase {
         XCTAssertEqual(StubURLProtocol.requestedURLs.count, 2, "Pull-to-refresh must always fetch")
     }
 
+    func testCreatingTheParserDoesNotTriggerAFetch() async throws {
+        // Longer than the debounce on the time filter observer.
+        try await Task.sleep(for: .seconds(2.5))
+
+        XCTAssertTrue(StubURLProtocol.requestedURLs.isEmpty, "Only a changed time filter may force a fetch")
+    }
+
+    func testChangingTheTimeFilterTriggersAFetch() async throws {
+        let original = settings.cutoffHours
+        defer { settings.cutoffHours = original }
+
+        settings.cutoffHours = original == 72 ? 24 : 72
+        try await Task.sleep(for: .seconds(2.5))
+
+        XCTAssertEqual(StubURLProtocol.requestedURLs.count, 1)
+    }
+
     func testFetchedContentIsPersistedAndRestored() async throws {
         let cache = NewsCacheStore(fileName: "test-cache-\(UUID().uuidString).json")
         let writer = RSSFeedParser(settings: settings, urlSession: StubURLProtocol.makeSession(), cache: cache)

@@ -22,7 +22,10 @@ class RSSFeedParser: ObservableObject {
     }
 
     private func setupSettingsObserver() {
+        // A published property emits its current value on subscription. Without
+        // dropping it, every launch would force a second fetch of all feeds.
         settingsObserver = settings.$cutoffHours
+            .dropFirst()
             .debounce(for: .seconds(2), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in
                 guard let self = self else { return }
