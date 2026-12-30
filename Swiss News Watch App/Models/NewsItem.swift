@@ -24,14 +24,28 @@ struct NewsItem: Identifiable, Equatable, Sendable, Codable {
         self.imageUrl = imageUrl.map(Self.watchCompatibleURL)
     }
 
+    /// Tags that separate text, unlike inline ones such as `<b>`.
+    private static let blockTagRegex = try! NSRegularExpression(
+        pattern: "</?(?:p|br|div|li|ul|ol|h[1-6]|blockquote|figure|figcaption|table|tr|td|section|article)\\b[^>]*>",
+        options: .caseInsensitive
+    )
     private static let htmlTagRegex = try! NSRegularExpression(pattern: "<[^>]+>")
     private static let whitespaceRegex = try! NSRegularExpression(pattern: "\\s+")
 
     /// Removes HTML markup, decodes entities such as `&nbsp;` and collapses runs
     /// of whitespace into single spaces.
     static func stripHTML(from description: String) -> String {
-        let range = NSRange(description.startIndex..., in: description)
-        let withoutTags = htmlTagRegex.stringByReplacingMatches(in: description, range: range, withTemplate: "")
+        // Paragraphs often follow each other without a space in between.
+        let separated = blockTagRegex.stringByReplacingMatches(
+            in: description,
+            range: NSRange(description.startIndex..., in: description),
+            withTemplate: " "
+        )
+        let withoutTags = htmlTagRegex.stringByReplacingMatches(
+            in: separated,
+            range: NSRange(separated.startIndex..., in: separated),
+            withTemplate: ""
+        )
         // Le Temps escapes some entities twice (`&amp;nbsp;`), hence two passes.
         let decoded = (0..<2).reduce(withoutTags) { text, _ in (try? Entities.unescape(text)) ?? text }
         let collapsed = whitespaceRegex.stringByReplacingMatches(

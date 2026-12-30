@@ -6,6 +6,11 @@ final class StubURLProtocol: URLProtocol {
     /// Answers a request with a status code and body. Set before each test.
     nonisolated(unsafe) static var responder: ((URLRequest) -> (status: Int, body: Data))?
 
+    /// Lets no request reach a server. Answers with a non-HTTP response, which
+    /// the app treats as a network error: on watchOS, URLSession reacts to any
+    /// `didFailWithError` by loading the page from the real network instead.
+    nonisolated(unsafe) static var isDisconnected = false
+
     /// Artificial latency per request, to observe overlapping fetches.
     nonisolated(unsafe) static var responseDelay: TimeInterval = 0
 
@@ -22,6 +27,7 @@ final class StubURLProtocol: URLProtocol {
         lock.lock()
         defer { lock.unlock() }
         responder = nil
+        isDisconnected = false
         responseDelay = 0
         requestedURLs = []
         maxConcurrentRequests = 0
@@ -71,6 +77,7 @@ final class StubURLProtocol: URLProtocol {
 
         let delay = Self.responseDelay
         let responder = Self.responder
+        let isDisconnected = Self.isDisconnected
         let request = self.request
 
         // Answer off the protocol queue: blocking here would serialise every
@@ -81,6 +88,13 @@ final class StubURLProtocol: URLProtocol {
 
             let (status, body) = responder?(request) ?? (200, Data())
             guard !self.isCancelled else { return }
+
+            guard !isDisconnected else {
+                let noServer = URLResponse(url: url, mimeType: nil, expectedContentLength: 0, textEncodingName: nil)
+                self.client?.urlProtocol(self, didReceive: noServer, cacheStoragePolicy: .notAllowed)
+                self.client?.urlProtocolDidFinishLoading(self)
+                return
+            }
 
             let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
             self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

@@ -262,11 +262,29 @@ final class RSSParserTests: XCTestCase {
         await parser.fetchAllFeeds()
 
         XCTAssertNotNil(parser.state.error, "A 500 should surface as an error state")
+        XCTAssertFalse(parser.isOffline, "The server answered, so there is a connection")
+        XCTAssertNotEqual(
+            parser.state.error?.recoverySuggestion,
+            AppError.networkError("").recoverySuggestion,
+            "Checking the connection does not help against a server error"
+        )
+    }
+
+    func testServerErrorKeepsTheArticlesWithoutClaimingToBeOffline() async throws {
+        await parser.fetchAllFeeds()
+        StubURLProtocol.responder = { _ in (502, Data()) }
+
+        await parser.fetchAllFeeds(force: true)
+
+        XCTAssertEqual(parser.newsItems["srf_news_all"]?.count, 2)
+        XCTAssertFalse(parser.isOffline)
+        XCTAssertNil(parser.state.error)
+        XCTAssertTrue(parser.failedCategories.contains("srf_news_all"))
     }
 
     func testLosingTheConnectionKeepsTheArticles() async throws {
         await parser.fetchAllFeeds()
-        StubURLProtocol.responder = { _ in (500, Data()) }
+        StubURLProtocol.isDisconnected = true
 
         await parser.fetchAllFeeds(force: true)
 
@@ -439,7 +457,11 @@ final class RSSParserTests: XCTestCase {
             <guid>g1</guid>
         """))
 
-        XCTAssertEqual(items.first?.cleanDescription, "Erster Satz.Zweiter Satz.")
+        XCTAssertEqual(items.first?.cleanDescription, "Erster Satz. Zweiter Satz.")
+    }
+
+    func testCleanDescriptionKeepsWordsWithInlineMarkupTogether() {
+        XCTAssertEqual(NewsItem.stripHTML(from: "<p>à <b>pied</b>.</p><p>Par<i>mi</i> eux</p>"), "à pied. Parmi eux")
     }
 
     func testImageUrlPrefersDescriptionImageOverMediaAndEnclosure() async throws {

@@ -226,8 +226,12 @@ class RSSFeedParser: ObservableObject {
 
         // One dead feed is marked on its row. Only a complete failure concerns
         // the whole app, and with saved articles to read it is no error either.
-        isOffline = errorsByCategory.count == categories.count
-        if !isOffline {
+        let allFailed = errorsByCategory.count == categories.count
+        // A server that answers with an error is no lost connection.
+        isOffline = allFailed && errorsByCategory.values.allSatisfy {
+            if case .networkError = $0 { true } else { false }
+        }
+        if !allFailed {
             state = .loaded(Date())
         } else if newsItems.isEmpty, let error = categories.lazy.compactMap({ errorsByCategory[$0.id] }).first {
             state = .error(error)
@@ -235,7 +239,7 @@ class RSSFeedParser: ObservableObject {
             state = .loaded(lastUpdate ?? Date())
         }
 
-        if !isOffline {
+        if !allFailed {
             await persistCache()
             saveArticlesOffline()
         }
@@ -277,7 +281,7 @@ class RSSFeedParser: ObservableObject {
             return FeedResult(categoryId: category.id, items: items, error: nil)
         } catch let error as AppError {
             // Skip 406 errors (Not Acceptable) - server doesn't serve this feed
-            if case .networkError(let details) = error, details.contains("406") {
+            if error == .serverError(406) {
                 return FeedResult(categoryId: category.id, items: [], error: nil)
             }
             return FeedResult(categoryId: category.id, items: nil, error: error)
@@ -306,7 +310,7 @@ class RSSFeedParser: ObservableObject {
         }
 
         guard httpResponse.statusCode == 200 else {
-            throw AppError.networkError("Server returned \(httpResponse.statusCode)")
+            throw AppError.serverError(httpResponse.statusCode)
         }
 
         let parser = XMLParser(data: data)

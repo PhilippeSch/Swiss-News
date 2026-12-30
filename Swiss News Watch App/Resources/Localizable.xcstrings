@@ -989,6 +989,35 @@
         }
       }
     },
+    "Server nicht verfügbar (Fehler %@)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server nicht verfügbar (Fehler %@)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server unavailable (error %@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Serveur indisponible (erreur %@)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Server non disponibile (errore %@)"
+          }
+        }
+      }
+    },
     "Keine Limite" : {
       "extractionState" : "manual",
       "localizations" : {
