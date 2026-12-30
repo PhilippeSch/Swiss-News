@@ -12,7 +12,8 @@ class RSSFeedParser: ObservableObject {
     @Published private(set) var loadingCategories: Set<String> = []
     /// Categories whose last fetch failed. Their previous articles stay listed.
     @Published private(set) var failedCategories: Set<String> = []
-    /// True when the last fetch reached no publisher at all.
+    /// True when the last fetch reached no publisher at all. Stays true during
+    /// automatic checks, until a server answers.
     @Published private(set) var isOffline = false
     let settings: Settings
 
@@ -22,6 +23,8 @@ class RSSFeedParser: ObservableObject {
     private let urlSession: URLSession
     private let cache: NewsCacheStore?
     private let prefetcher: ArticlePrefetcher?
+    private let connectionTimeout: TimeInterval
+    private var lastConnectionCheck: Date?
 
     /// - Parameter prefetcher: saves article texts once the feeds are in. Nil
     ///   leaves offline reading off.
@@ -29,12 +32,14 @@ class RSSFeedParser: ObservableObject {
         settings: Settings,
         urlSession: URLSession? = nil,
         cache: NewsCacheStore? = NewsCacheStore(),
-        prefetcher: ArticlePrefetcher? = nil
+        prefetcher: ArticlePrefetcher? = nil,
+        connectionTimeout: TimeInterval = Constants.Network.connectionTimeout
     ) {
         self.settings = settings
         self.urlSession = urlSession ?? AppURLSession.default
         self.cache = cache
         self.prefetcher = prefetcher
+        self.connectionTimeout = connectionTimeout
         observeSettings()
     }
 
@@ -107,6 +112,15 @@ class RSSFeedParser: ObservableObject {
         let categoryId: String
         let items: [NewsItem]?
         let error: AppError?
+        /// Whether a server answered, if only with an error.
+        var didAnswer = true
+        /// Whether the watch itself reports that it has no network.
+        var isWithoutNetwork = false
+    }
+
+    private enum FetchEvent: Sendable {
+        case feed(FeedResult)
+        case connectionTimeout
     }
 
     /// - Parameter force: bypasses the freshness check. Pull-to-refresh and an
@@ -117,7 +131,7 @@ class RSSFeedParser: ObservableObject {
                 await refreshTask.value
                 return
             }
-            if let lastUpdate = state.lastUpdate, !isMissingCategories,
+            if !isOffline, let lastUpdate = state.lastUpdate, !isMissingCategories,
                Date().timeIntervalSince(lastUpdate) < Constants.Network.cacheValidityDuration {
                 fetchedCategoryIds = Set(settings.activeCategories.map(\.id))
                 // Nothing to refresh, so carry on where saving was interrupted.
@@ -128,6 +142,22 @@ class RSSFeedParser: ObservableObject {
             }
         }
 
+        // Without a connection, an automatic check is nothing to look at.
+        await startFetch(isVisible: force || !isOffline)
+    }
+
+    /// Finds out whether the connection is gone, or back again. For views whose
+    /// own request got no answer.
+    func checkConnection() async {
+        guard refreshTask == nil else { return }
+        if !isOffline, let lastConnectionCheck,
+           Date().timeIntervalSince(lastConnectionCheck) < Constants.Network.connectionCheckInterval {
+            return
+        }
+        await startFetch(isVisible: false)
+    }
+
+    private func startFetch(isVisible: Bool) async {
         // The newest request wins: it knows the current selection. Running it
         // in a task of its own keeps it alive when the calling view goes away.
         let previous = refreshTask
@@ -135,7 +165,7 @@ class RSSFeedParser: ObservableObject {
         let task = Task {
             await previous?.value
             guard !Task.isCancelled else { return }
-            await performFetch()
+            await performFetch(isVisible: isVisible)
         }
         refreshTask = task
         await task.value
@@ -154,18 +184,36 @@ class RSSFeedParser: ObservableObject {
         settings.activeCategories.contains { newsItems[$0.id] == nil && !failedCategories.contains($0.id) }
     }
 
-    private func performFetch() async {
-        let categories = settings.activeCategories
+    /// The first category of every source, then the second of every source, and
+    /// so on. One publisher that is down must not look like a lost connection.
+    private static func alternatingSources(_ categories: [NewsCategory]) -> [NewsCategory] {
+        var countBySource: [String: Int] = [:]
+        let ranked = categories.enumerated().map { index, category in
+            let rank = countBySource[category.sourceId, default: 0]
+            countBySource[category.sourceId] = rank + 1
+            return (rank: rank, index: index, category: category)
+        }
+        return ranked.sorted { ($0.rank, $0.index) < ($1.rank, $1.index) }.map(\.category)
+    }
+
+    /// - Parameter isVisible: whether to show that the feeds are being updated
+    ///   before any server has answered.
+    private func performFetch(isVisible: Bool) async {
+        let categories = Self.alternatingSources(settings.activeCategories)
         let categoryIds = Set(categories.map(\.id))
         let lastUpdate = state.lastUpdate
 
         // Headlines first: nothing else may compete for the connection.
         prefetcher?.cancel()
+        lastConnectionCheck = Date()
         fetchedCategoryIds = categoryIds
         newsItems = newsItems.filter { categoryIds.contains($0.key) }
         failedCategories.formIntersection(categoryIds)
-        state = .loading(lastUpdate: lastUpdate)
-        loadingCategories = categoryIds
+        let stateBefore = state
+        if isVisible {
+            state = .loading(lastUpdate: lastUpdate)
+        }
+        loadingCategories = []
         updateHeadlines()
 
         guard !categories.isEmpty else {
@@ -176,24 +224,55 @@ class RSSFeedParser: ObservableObject {
         let session = urlSession
         var errorsByCategory: [String: AppError] = [:]
         var lastHeadlineUpdate = Date()
+        var openCategories = categoryIds
+        let connectionTimeout = connectionTimeout
+        // The feeds themselves show whether there is a connection. The status
+        // the system reports can be fine while nothing gets through.
+        var hasAnswer = false
+        var hasLostConnection = false
+        var unansweredInARow = 0
 
         // Bounded concurrency: start a window of fetches, then top it up as each
         // one lands, so total time approaches the slowest feed rather than the sum.
-        await withTaskGroup(of: FeedResult.self) { group in
+        await withTaskGroup(of: FetchEvent.self) { group in
             var pending = categories.makeIterator()
 
             for _ in 0..<Self.maxConcurrentFetches {
                 guard let category = pending.next() else { break }
-                group.addTask { await Self.loadFeed(for: category, using: session) }
+                group.addTask { .feed(await Self.loadFeed(for: category, using: session)) }
+            }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(connectionTimeout))
+                return .connectionTimeout
             }
 
             // This loop runs on the main actor, so results are applied as they
             // arrive and each category's spinner clears independently.
-            while let result = await group.next() {
-                guard !Task.isCancelled else {
-                    group.cancelAll()
+            while !openCategories.isEmpty, let event = await group.next() {
+                guard !Task.isCancelled else { break }
+                guard case .feed(let result) = event else {
+                    if hasAnswer { continue }
+                    hasLostConnection = true
                     break
                 }
+                if result.didAnswer {
+                    unansweredInARow = 0
+                    if !hasAnswer {
+                        hasAnswer = true
+                        isOffline = false
+                        state = .loading(lastUpdate: lastUpdate)
+                        loadingCategories = openCategories
+                    }
+                } else {
+                    unansweredInARow += 1
+                    // The second part covers a connection that breaks off halfway.
+                    if result.isWithoutNetwork
+                        || (hasAnswer && unansweredInARow >= Self.maxConcurrentFetches) {
+                        hasLostConnection = true
+                        break
+                    }
+                }
+                openCategories.remove(result.categoryId)
                 if let items = result.items {
                     if newsItems[result.categoryId] != items {
                         newsItems[result.categoryId] = items
@@ -211,26 +290,43 @@ class RSSFeedParser: ObservableObject {
                 }
 
                 if let category = pending.next() {
-                    group.addTask { await Self.loadFeed(for: category, using: session) }
+                    group.addTask { .feed(await Self.loadFeed(for: category, using: session)) }
                 }
             }
+            group.cancelAll()
         }
 
         // A newer fetch has taken over and reports the outcome.
         guard !Task.isCancelled else {
+            loadingCategories = []
             state = lastUpdate.map(LoadingState.loaded) ?? .idle
             return
         }
 
         updateHeadlines()
+        loadingCategories = []
+
+        guard hasAnswer else {
+            // Nothing got through. What is listed stays, with the time it is from.
+            isOffline = true
+            failedCategories = []
+            if !newsItems.isEmpty {
+                state = .loaded(lastUpdate ?? Date())
+            } else if isVisible {
+                state = .error(errorsByCategory.values.first
+                    ?? .networkError(URLError(.notConnectedToInternet).localizedDescription))
+            } else {
+                state = stateBefore
+            }
+            return
+        }
+
+        isOffline = hasLostConnection
+        failedCategories.formUnion(openCategories)
 
         // One dead feed is marked on its row. Only a complete failure concerns
         // the whole app, and with saved articles to read it is no error either.
-        let allFailed = errorsByCategory.count == categories.count
-        // A server that answers with an error is no lost connection.
-        isOffline = allFailed && errorsByCategory.values.allSatisfy {
-            if case .networkError = $0 { true } else { false }
-        }
+        let allFailed = failedCategories.isSuperset(of: categoryIds)
         if !allFailed {
             state = .loaded(Date())
         } else if newsItems.isEmpty, let error = categories.lazy.compactMap({ errorsByCategory[$0.id] }).first {
@@ -241,7 +337,9 @@ class RSSFeedParser: ObservableObject {
 
         if !allFailed {
             await persistCache()
-            saveArticlesOffline()
+            if !hasLostConnection {
+                saveArticlesOffline()
+            }
         }
     }
 
@@ -284,9 +382,13 @@ class RSSFeedParser: ObservableObject {
             if error == .serverError(406) {
                 return FeedResult(categoryId: category.id, items: [], error: nil)
             }
-            return FeedResult(categoryId: category.id, items: nil, error: error)
+            let didAnswer = if case .networkError = error { false } else { true }
+            return FeedResult(categoryId: category.id, items: nil, error: error, didAnswer: didAnswer)
         } catch {
-            return FeedResult(categoryId: category.id, items: nil, error: .networkError(error.localizedDescription))
+            return FeedResult(
+                categoryId: category.id, items: nil, error: .networkError(error.localizedDescription),
+                didAnswer: false, isWithoutNetwork: (error as? URLError)?.isWithoutNetwork ?? false
+            )
         }
     }
 
@@ -345,6 +447,7 @@ class RSSFeedParser: ObservableObject {
         failedCategories.removeAll()
         loadingCategories.removeAll()
         isOffline = false
+        lastConnectionCheck = nil
         state = .idle
         prefetcher?.start(links: [], keeping: [])
 
@@ -356,4 +459,11 @@ class RSSFeedParser: ObservableObject {
     func resetState() {
         state = .idle
     }
+
+    #if DEBUG
+    /// Lets tests check again without waiting.
+    func forgetLastConnectionCheck() {
+        lastConnectionCheck = nil
+    }
+    #endif
 }

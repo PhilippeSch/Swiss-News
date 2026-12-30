@@ -59,15 +59,15 @@ struct SectionHeaderView: View {
                     .accessibilityLabel(Text("Nicht aktualisiert"))
             }
             
-            ZStack(alignment: .trailing) {
-                Text("\(count)")
-                    .font(.caption2)
-                    .foregroundColor(.gray)
-                    .opacity(rssParser.loadingCategories.contains(categoryId) ? 0 : 1)
-                
-                ProgressView()
-                    .scaleEffect(0.7)
-                    .opacity(rssParser.loadingCategories.contains(categoryId) ? 1 : 0)
+            Group {
+                if rssParser.loadingCategories.contains(categoryId) {
+                    ProgressView()
+                        .scaleEffect(0.7)
+                } else {
+                    Text("\(count)")
+                        .font(.caption2)
+                        .foregroundColor(.gray)
+                }
             }
             .frame(width: 30, alignment: .trailing)
         }

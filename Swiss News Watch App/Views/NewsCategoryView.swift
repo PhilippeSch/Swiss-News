@@ -171,12 +171,22 @@ private struct ArticleRowView: View {
 private struct ArticleImageView: View {
     let imageUrl: URL
 
+    private struct LoadTrigger: Equatable {
+        let url: URL
+        let isOffline: Bool
+    }
+
     @State private var image: UIImage?
     @State private var didFail = false
+    /// Without a connection there is nothing to wait for, and a placeholder
+    /// would only take up space.
+    @State private var isUnavailable = false
+    @Environment(\.isOffline) private var isOffline
+    @Environment(\.checkConnection) private var checkConnection
 
     var body: some View {
         content
-            .task(id: imageUrl) {
+            .task(id: LoadTrigger(url: imageUrl, isOffline: isOffline)) {
                 await load()
             }
     }
@@ -189,6 +199,8 @@ private struct ArticleImageView: View {
                 .aspectRatio(contentMode: .fill)
                 .frame(maxHeight: 200)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
+        } else if isOffline || isUnavailable {
+            Color.clear.frame(height: 0)
         } else if didFail {
             Image(systemName: "photo")
                 .imageScale(.large)
@@ -206,11 +218,24 @@ private struct ArticleImageView: View {
             return
         }
 
+        isUnavailable = false
+        let url = imageUrl
+        if let saved = await Task.detached(operation: { ArticleImageLoader.saved(url) }).value {
+            ImageCache.shared.insert(saved, forKey: key)
+            image = saved
+            return
+        }
+        guard !isOffline, !Task.isCancelled else { return }
+
         do {
             let loaded = try await ArticleImageLoader.load(imageUrl)
             guard !Task.isCancelled else { return }
             ImageCache.shared.insert(loaded, forKey: key)
             image = loaded
+        } catch ArticleImageLoader.LoadError.noConnection {
+            guard !Task.isCancelled else { return }
+            isUnavailable = true
+            checkConnection()
         } catch {
             guard !Task.isCancelled else { return }
             didFail = true

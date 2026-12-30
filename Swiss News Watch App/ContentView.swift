@@ -139,6 +139,8 @@ struct ContentView: View {
                 }
             }
         }
+        .environment(\.isOffline, rssParser.isOffline)
+        .environment(\.checkConnection, ConnectionCheck(parser: rssParser))
     }
 
     @ViewBuilder
@@ -233,6 +235,10 @@ private struct HeaderView: View {
                     .foregroundColor(.gray)
             } else if rssParser.isOffline, let lastUpdate {
                 Text("Offline – Stand \(timeAgoText(from: lastUpdate, relativeTo: currentTime))")
+                    .font(.caption2)
+                    .foregroundColor(.orange)
+            } else if rssParser.isOffline {
+                Text("Offline")
                     .font(.caption2)
                     .foregroundColor(.orange)
             } else if let lastUpdate = lastUpdate {

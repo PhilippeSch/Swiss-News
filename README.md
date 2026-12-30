@@ -11,7 +11,7 @@ A native watchOS app that aggregates and displays news from major Swiss news sou
 - ⏰ **Time-based Filtering**: Filter articles by time period (24h, 48h, 72h, or no limit)
 - 📱 **Native watchOS Experience**: Built with SwiftUI for a smooth, native Apple Watch experience
 - 🚀 **Quick Start**: Pick your languages and sources in two steps; categories start with sensible defaults
-- 🔄 **Offline Reading**: Once the headlines are in, article texts are saved one after the other while the app is open, so you can read them without a connection. Images are only loaded when shown
+- 🔄 **Offline Reading**: Once the headlines are in, article texts are saved one after the other while the app is open, so you can read them without a connection. Images are only loaded when shown, and stay available offline afterwards. Without a connection the app notices within seconds, stops loading and shows when the articles were last updated
 - ✅ **Read Status Tracking**: Keep track of which articles you've already read
 
 ## News Sources

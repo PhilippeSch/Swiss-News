@@ -11,6 +11,21 @@ enum UITestSupport {
     /// Starts at the welcome screen instead of the seeded feed.
     static let firstLaunchArgument = "-UITestingFirstLaunch"
 
+    /// On its own: keeps the saved articles as if they were two hours old, but
+    /// no request gets an answer, like on a watch with Wi-Fi switched on and
+    /// nothing in reach.
+    static let noConnectionArgument = "-SimulateNoConnection"
+
+    static var hasNoConnection: Bool {
+        ProcessInfo.processInfo.arguments.contains(noConnectionArgument)
+    }
+
+    static let unansweredSession: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [UnansweredProtocol.self]
+        return URLSession(configuration: configuration)
+    }()
+
     static var isActive: Bool {
         ProcessInfo.processInfo.arguments.contains(launchArgument)
     }
@@ -27,6 +42,9 @@ enum UITestSupport {
     ]
 
     static func prepare() {
+        if hasNoConnection {
+            ageSavedArticles()
+        }
         guard isActive else { return }
 
         let defaults = UserDefaults.standard
@@ -53,6 +71,21 @@ enum UITestSupport {
         Task { await cache.clear() }
     }
 
+    /// Blocks until done, so the app never sees the original time.
+    private static func ageSavedArticles() {
+        let done = DispatchSemaphore(value: 0)
+        Task.detached {
+            let cache = NewsCacheStore()
+            if let snapshot = await cache.load() {
+                await cache.save(
+                    itemsByCategory: snapshot.itemsByCategory, savedAt: Date().addingTimeInterval(-2 * 3600)
+                )
+            }
+            done.signal()
+        }
+        done.wait()
+    }
+
     /// A session serving canned feeds, so UI tests never depend on the network.
     static func makeSession() -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
@@ -64,6 +97,14 @@ enum UITestSupport {
     static let articlesPerCategory = 4
     /// This feed carries one more article, 30 hours old, for the time filter.
     static let feedWithOlderArticle = "1890"
+}
+
+/// Never answers.
+final class UnansweredProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {}
+    override func stopLoading() {}
 }
 
 /// Answers every request with a small deterministic feed, or a 1x1 JPEG for

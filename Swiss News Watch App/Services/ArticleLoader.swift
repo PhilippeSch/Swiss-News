@@ -24,7 +24,9 @@ final class ArticleLoader: Sendable {
         guard let url = URL(string: link) else { throw URLError(.badURL) }
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = Constants.Network.timeoutInterval
+        request.timeoutInterval = isPrefetch
+            ? Constants.Network.timeoutInterval
+            : Constants.Network.interactiveTimeoutInterval
         request.setValue("Mozilla/5.0 (watchOS) SwissNewsApp/1.0", forHTTPHeaderField: "User-Agent")
         if isPrefetch {
             request.allowsConstrainedNetworkAccess = false

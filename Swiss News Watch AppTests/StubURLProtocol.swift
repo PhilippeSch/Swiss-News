@@ -11,6 +11,10 @@ final class StubURLProtocol: URLProtocol {
     /// `didFailWithError` by loading the page from the real network instead.
     nonisolated(unsafe) static var isDisconnected = false
 
+    /// Requests that never get any answer, like those of a watch that is out of
+    /// reach of its phone and of every network.
+    nonisolated(unsafe) static var hangs: ((URLRequest) -> Bool)?
+
     /// Artificial latency per request, to observe overlapping fetches.
     nonisolated(unsafe) static var responseDelay: TimeInterval = 0
 
@@ -28,6 +32,7 @@ final class StubURLProtocol: URLProtocol {
         defer { lock.unlock() }
         responder = nil
         isDisconnected = false
+        hangs = nil
         responseDelay = 0
         requestedURLs = []
         maxConcurrentRequests = 0
@@ -73,6 +78,7 @@ final class StubURLProtocol: URLProtocol {
             return
         }
         Self.record(url)
+        if Self.hangs?(request) == true { return }
         Self.beginRequest()
 
         let delay = Self.responseDelay

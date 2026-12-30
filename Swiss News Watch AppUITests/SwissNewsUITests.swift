@@ -47,6 +47,26 @@ final class SwissNewsUITests: XCTestCase {
         )
     }
 
+    func testWithoutConnectionTheSavedArticlesStayReadable() throws {
+        XCTAssertTrue(categoryRow("srf_news_all").waitForExistence(timeout: timeout))
+        let count = app.staticTexts["\(UITestLaunch.articlesPerCategory)"]
+        XCTAssertTrue(count.waitForExistence(timeout: timeout))
+        let updated = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Aktualisiert'")).firstMatch
+        XCTAssertTrue(updated.waitForExistence(timeout: timeout), "Everything should be saved by now")
+
+        app.terminate()
+        app.launchArguments = [UITestLaunch.noConnectionArgument]
+        app.launch()
+
+        let offline = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Offline'")).firstMatch
+        XCTAssertTrue(offline.waitForExistence(timeout: 12), "The app should give up soon")
+        openFirstCategory()
+        XCTAssertFalse(app.activityIndicators.firstMatch.exists, "Nothing may keep loading")
+        firstReadButton().tap()
+        let text = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Erster Absatz'")).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 3), "The saved text needs no connection")
+    }
+
     // MARK: - Category and article flow
 
     func testOpeningACategoryShowsItsArticles() throws {
@@ -370,6 +390,7 @@ final class SwissNewsUITests: XCTestCase {
 enum UITestLaunch {
     static let argument = "-UITesting"
     static let firstLaunchArgument = "-UITestingFirstLaunch"
+    static let noConnectionArgument = "-SimulateNoConnection"
     static let articlesPerCategory = 4
     static let lastCategoryId = "srf_knowledge_all"
 }

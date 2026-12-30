@@ -46,6 +46,8 @@ enum ArticleImageLoader {
     enum LoadError: Error {
         case badResponse
         case undecodable
+        /// No server answered.
+        case noConnection
     }
 
     static func cacheKey(for url: URL) -> String {
@@ -54,14 +56,38 @@ enum ArticleImageLoader {
 
     /// Downloads and downsamples in one step. Not actor-isolated, so the decode
     /// stays off the main actor.
-    static func load(_ url: URL, using session: URLSession? = nil) async throws -> UIImage {
+    static func load(
+        _ url: URL,
+        using session: URLSession? = nil,
+        savingTo store: URLCache = AppURLSession.imageStore
+    ) async throws -> UIImage {
         let session = session ?? AppURLSession.default
         // Some servers have no JPEG variant, but send a JPEG under the WebP name.
-        if let jpegURL = jpegVariant(of: url), let image = try? await fetch(jpegURL, using: session) {
-            return image
+        if let jpegURL = jpegVariant(of: url) {
+            do {
+                return try await fetch(jpegURL, using: session, savingTo: store)
+            } catch LoadError.noConnection {
+                throw LoadError.noConnection
+            } catch {
+                try Task.checkCancellation()
+            }
         }
-        try Task.checkCancellation()
-        return try await fetch(url, using: session)
+        return try await fetch(url, using: session, savingTo: store)
+    }
+
+    /// An image that was shown before. Never touches the network.
+    static func saved(_ url: URL, in store: URLCache = AppURLSession.imageStore) -> UIImage? {
+        for address in [jpegVariant(of: url), url].compactMap({ $0 }) {
+            if let data = store.cachedResponse(for: request(for: address))?.data,
+               let image = downsample(data, maxPixelSize: maxPixelSize) {
+                return image
+            }
+        }
+        return nil
+    }
+
+    private static func request(for url: URL) -> URLRequest {
+        URLRequest(url: url, timeoutInterval: Constants.Network.interactiveTimeoutInterval)
     }
 
     /// watchOS cannot decode WebP, so ask the server for a JPEG instead. The
@@ -72,16 +98,25 @@ enum ArticleImageLoader {
         return URL(string: address.dropLast("webp".count) + "jpg")
     }
 
-    private static func fetch(_ url: URL, using session: URLSession) async throws -> UIImage {
-        let (data, response) = try await session.data(from: url)
-
-        if let http = response as? HTTPURLResponse, http.statusCode != 200 {
-            throw LoadError.badResponse
+    private static func fetch(
+        _ url: URL, using session: URLSession, savingTo store: URLCache
+    ) async throws -> UIImage {
+        let request = request(for: url)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError where error.isConnectionFailure {
+            throw LoadError.noConnection
         }
+
+        guard let http = response as? HTTPURLResponse else { throw LoadError.noConnection }
+        guard http.statusCode == 200 else { throw LoadError.badResponse }
 
         guard let image = downsample(data, maxPixelSize: maxPixelSize) else {
             throw LoadError.undecodable
         }
+        store.storeCachedResponse(CachedURLResponse(response: response, data: data), for: request)
         return image
     }
 

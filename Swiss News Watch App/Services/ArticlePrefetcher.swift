@@ -104,10 +104,7 @@ final class ArticlePrefetcher: ObservableObject {
         do {
             _ = try await loader.download(link, isPrefetch: true)
             return .saved
-        } catch let error as URLError where error.code != .badServerResponse
-            && error.code != .badURL
-            && error.code != .cannotDecodeContentData
-            && error.code != .dataLengthExceedsMaximum {
+        } catch let error as URLError where error.isConnectionFailure || error.code == .cancelled {
             return .noConnection
         } catch {
             return .unreadable

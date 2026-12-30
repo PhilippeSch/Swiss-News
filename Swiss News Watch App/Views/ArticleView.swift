@@ -7,6 +7,8 @@ struct ArticleView: View {
     @State private var isLoading = true
     @State private var didFail = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isOffline) private var isOffline
+    @Environment(\.checkConnection) private var checkConnection
 
     /// A saved text older than this is updated behind the scenes, since live
     /// coverage keeps changing.
@@ -36,7 +38,11 @@ struct ArticleView: View {
                 } else if didFail {
                     HyphenatedTextView(text: item.cleanDescription, subtitles: [])
                         .padding(.horizontal, 4)
-                    note("Der Artikeltext konnte nicht geladen werden.", systemImage: "exclamationmark.triangle")
+                    if isOffline {
+                        note("Keine Verbindung. Dieser Artikel ist noch nicht gespeichert.", systemImage: "wifi.slash")
+                    } else {
+                        note("Der Artikeltext konnte nicht geladen werden.", systemImage: "exclamationmark.triangle")
+                    }
                 }
 
                 if !isLoading {
@@ -52,7 +58,8 @@ struct ArticleView: View {
         }
         .accessibilityIdentifier("articleDetailView")
         .navigationTitle(String(localized: "Artikel"))
-        .task {
+        // Also loads the text as soon as the connection is back.
+        .task(id: isOffline) {
             await load()
         }
     }
@@ -71,10 +78,21 @@ struct ArticleView: View {
             guard Date().timeIntervalSince(saved.savedAt) > Self.maxSavedAge else { return }
         }
 
+        guard !isOffline else {
+            didFail = article == nil
+            isLoading = false
+            // Only an article that is missing is worth looking for a connection.
+            if didFail { checkConnection() }
+            return
+        }
+
+        isLoading = article == nil
         do {
             article = try await loader.download(item.link)
         } catch {
+            guard !Task.isCancelled else { return }
             didFail = article == nil
+            if (error as? URLError)?.isConnectionFailure == true { checkConnection() }
         }
         isLoading = false
     }
