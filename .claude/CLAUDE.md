@@ -55,7 +55,7 @@ unit and UI test targets. The repository is public on GitHub.
 
    ```
    xcodebuild test -project "Swiss News.xcodeproj" -scheme "Swiss News Watch App" \
-     -destination 'platform=watchOS Simulator,name=Apple Watch Ultra 3 (49mm),OS=latest'
+     -destination 'platform=watchOS Simulator,name=Apple Watch Ultra 4 (49mm),OS=latest'
    ```
 
    Keep `OS=latest`: with more than one watchOS runtime installed, the name
