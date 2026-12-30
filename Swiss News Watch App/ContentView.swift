@@ -149,6 +149,7 @@ struct ContentView: View {
                 title: String(localized: "Alle Schlagzeilen"),
                 headlines: rssParser.headlines,
                 showsSource: true,
+                showsUnreadFirst: true,
                 readArticlesManager: readArticlesManager,
                 articleLoader: articleLoader
             )

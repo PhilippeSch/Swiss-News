@@ -355,7 +355,7 @@ struct NewsCategory: Identifiable, Codable, Hashable {
     /// Switched on when a source is added. Kept short on purpose: everything
     /// else is one tap away in the settings.
     static let defaultCategories: Set<String> = [
-        "nzz_news_top", "nzz_news_swiss", "nzz_news_international", "nzz_news_economy",
+        "nzz_news_top",
         "srf_news_all", "srf_sport_all",
         "20min_news_all",
         "blick_news_all",

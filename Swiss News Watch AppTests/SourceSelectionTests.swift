@@ -95,7 +95,20 @@ final class SourceSelectionTests: XCTestCase {
         XCTAssertEqual(Settings().cutoffHours, 0)
     }
 
+    func testNZZStartsWithItsTopStoriesOnly() {
+        XCTAssertEqual(NewsCategory.defaultCategories(forSources: ["nzz"]), ["nzz_news_top"])
+    }
+
     // MARK: - Merged list
+
+    func testReadHeadlinesMoveBelowUnreadOnesInTheSameOrder() {
+        let headlines = ["a", "b", "c", "d"].map {
+            Headline(item: NewsItem(title: $0, description: "", pubDate: Date(), link: $0, guid: $0), sourceId: "srf")
+        }
+
+        XCTAssertEqual(Headline.unreadFirst(headlines, readLinks: ["a", "c"]).map(\.item.link), ["b", "d", "a", "c"])
+        XCTAssertEqual(Headline.unreadFirst(headlines, readLinks: []), headlines)
+    }
 
     func testMergedHeadlinesAreSortedAndFreeOfRepeats() {
         func item(_ title: String, _ link: String, _ age: Double) -> NewsItem {

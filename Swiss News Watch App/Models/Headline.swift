@@ -7,6 +7,11 @@ struct Headline: Identifiable, Equatable, Sendable {
 
     var id: String { "\(sourceId)|\(item.id)" }
 
+    /// Moves read articles below the unread ones; both keep their order.
+    static func unreadFirst(_ headlines: [Headline], readLinks: Set<String>) -> [Headline] {
+        headlines.filter { !readLinks.contains($0.item.link) } + headlines.filter { readLinks.contains($0.item.link) }
+    }
+
     /// Merges the articles of several categories into one list, newest first.
     ///
     /// The same article appears in several categories, and sister papers such

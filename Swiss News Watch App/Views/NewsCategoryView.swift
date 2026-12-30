@@ -5,10 +5,21 @@ struct NewsCategoryView: View {
     let headlines: [Headline]
     /// Names each article's source, for lists that mix several.
     var showsSource = false
+    /// Lists unread articles before read ones.
+    var showsUnreadFirst = false
     @ObservedObject var readArticlesManager: ReadArticlesManager
     let articleLoader: ArticleLoader
     @State private var isViewingArticle = false
     @State private var viewedArticles: Set<String> = []
+    /// What was read when the list last came on screen. The order follows this
+    /// and not the live state: moving a row while its article opens would close
+    /// the article again.
+    @State private var readLinksOnAppear: Set<String>?
+
+    private var orderedHeadlines: [Headline] {
+        guard showsUnreadFirst else { return headlines }
+        return Headline.unreadFirst(headlines, readLinks: readLinksOnAppear ?? readArticlesManager.readArticles)
+    }
     
     var body: some View {
         ScrollView {
@@ -16,7 +27,7 @@ struct NewsCategoryView: View {
                 EmptyStateView()
             } else {
                 ArticleListView(
-                    headlines: headlines,
+                    headlines: orderedHeadlines,
                     showsSource: showsSource,
                     readArticlesManager: readArticlesManager,
                     articleLoader: articleLoader,
@@ -31,6 +42,9 @@ struct NewsCategoryView: View {
         .onAppear {
             isViewingArticle = false
             viewedArticles.removeAll()
+            withAnimation {
+                readLinksOnAppear = readArticlesManager.readArticles
+            }
         }
         .onDisappear {
             // Only mark articles as read when leaving the view if not going to read an article

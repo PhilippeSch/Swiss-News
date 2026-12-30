@@ -191,6 +191,28 @@ final class SwissNewsUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["SRF"].firstMatch.waitForExistence(timeout: timeout))
     }
 
+    func testReadArticleMovesDownInAllHeadlines() throws {
+        let row = app.buttons["allHeadlinesRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: timeout))
+        XCTAssertTrue(categoryRow("srf_news_all").waitForExistence(timeout: timeout))
+        row.tap()
+
+        let readButton = firstReadButton()
+        let readRowId = readButton.identifier
+        XCTAssertTrue(readRowId.hasPrefix("articleRow_"), "Got '\(readRowId)'")
+        readButton.tap()
+        XCTAssertTrue(
+            app.scrollViews["articleDetailView"].waitForExistence(timeout: timeout),
+            "The article should stay open although it now counts as read"
+        )
+        goBack()
+
+        XCTAssertTrue(app.otherElements["articleList"].waitForExistence(timeout: timeout))
+        let readRow = app.buttons.matching(identifier: readRowId).firstMatch
+        XCTAssertTrue(readRow.waitForNonExistence(timeout: timeout), "The read article should leave the top")
+        XCTAssertNotEqual(firstReadButton().identifier, readRowId)
+    }
+
     // MARK: - Welcome screen
 
     func testWelcomeScreenLeadsToTheFeedInTwoSteps() throws {
