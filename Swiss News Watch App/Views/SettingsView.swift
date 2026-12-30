@@ -2,26 +2,24 @@ import SwiftUI
 
 struct SettingsView: View {
     @ObservedObject var settings: Settings
-    @ObservedObject var rssParser: RSSFeedParser
-    @Binding var showWelcome: Bool
-    @Environment(\.dismiss) private var dismiss
     
     var body: some View {
         Form {
+            sourcesSection
             timeFilterSection
-            welcomeSection
+            offlineSection
             versionSection
         }
         .navigationTitle(String(localized: "Einstellungen"))
-        .onAppear {
-            rssParser.setSettingsViewActive(true)
-            settings.beginSettingsSession()
+    }
+    
+    private var sourcesSection: some View {
+        NavigationLink {
+            SourceSettingsView(settings: settings)
+        } label: {
+            Label(String(localized: "Quellen & Kategorien"), systemImage: "newspaper")
         }
-        .onDisappear {
-            if !rssParser.isSettingsViewActive {  // Only commit if actually dismissing
-                settings.commitSettingsChanges()
-            }
-        }
+        .accessibilityIdentifier("sourcesButton")
     }
     
     private var timeFilterSection: some View {
@@ -36,20 +34,13 @@ struct SettingsView: View {
         }
     }
     
-    private var welcomeSection: some View {
-        HStack {
-            Spacer()
-            Button {
-                settings.resetFirstLaunch()
-                showWelcome = true
-            } label: {
-                Text(String(localized: "Show Welcome"))
-            }
-            .buttonStyle(.bordered)
-            Spacer()
+    private var offlineSection: some View {
+        Section {
+            Toggle(String(localized: "Offline lesen"), isOn: $settings.savesArticlesOffline)
+                .accessibilityIdentifier("offlineToggle")
+        } footer: {
+            Text("Speichert die Artikeltexte nach dem Aktualisieren, ohne Bilder.")
         }
-        .listRowInsets(EdgeInsets())
-        .listRowBackground(Color.clear)
     }
     
     private var versionSection: some View {

@@ -1,43 +1,44 @@
 import SwiftUI
-import SwiftSoup
 
 struct ArticleView: View {
-    let title: String
-    let url: String
-    @State private var articleContent: String = ""
+    let item: NewsItem
+    let loader: ArticleLoader
+    @State private var article: ArticleText?
     @State private var isLoading = true
-    @State private var error: Error?
+    @State private var didFail = false
     @Environment(\.dismiss) private var dismiss
-    @State private var hasSubtitle = false
-    @State private var subtitles: Set<String> = []
-    @Binding var isPresented: Bool
-    
+
+    /// A saved text older than this is updated behind the scenes, since live
+    /// coverage keeps changing.
+    private static let maxSavedAge: TimeInterval = 30 * 60
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(title)
+                Text(item.title)
                     .font(.headline)
                     .padding(.bottom, 4)
-                
-                if isLoading {
-                    VStack {
-                        ProgressView(String(localized: "Wird aktualisiert..."))
-                            .frame(maxWidth: .infinity, alignment: .center)
+
+                if let article {
+                    HyphenatedTextView(
+                        // Some publishers send nothing at all without a subscription.
+                        text: article.text.isEmpty ? item.cleanDescription : article.text,
+                        subtitles: article.subtitles
+                    )
+                    .padding(.horizontal, 4)
+
+                    if article.isPaywalled {
+                        note("Der ganze Artikel ist nur mit Abo lesbar.", systemImage: "lock.fill")
                     }
-                } else if let error = error {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Error:")
-                            .font(.headline)
-                            .foregroundColor(.red)
-                        Text(error.localizedDescription)
-                            .font(.caption)
-                            .foregroundColor(.red)
-                    }
-                } else {
-                    HyphenatedTextView(text: articleContent, subtitles: subtitles)
+                } else if isLoading {
+                    ProgressView(String(localized: "Wird aktualisiert..."))
+                        .frame(maxWidth: .infinity, alignment: .center)
+                } else if didFail {
+                    HyphenatedTextView(text: item.cleanDescription, subtitles: [])
                         .padding(.horizontal, 4)
+                    note("Der Artikeltext konnte nicht geladen werden.", systemImage: "exclamationmark.triangle")
                 }
-                
+
                 if !isLoading {
                     Button(String(localized: "Zurück")) {
                         dismiss()
@@ -51,171 +52,30 @@ struct ArticleView: View {
         }
         .accessibilityIdentifier("articleDetailView")
         .navigationTitle(String(localized: "Artikel"))
-        .interactiveDismissDisabled(isLoading)
         .task {
-            await loadContent()
+            await load()
         }
     }
-    
-    private func loadContent() async {
-        isLoading = true
-        
+
+    private func note(_ text: LocalizedStringKey, systemImage: String) -> some View {
+        Label(text, systemImage: systemImage)
+            .font(.caption2)
+            .foregroundColor(.gray)
+    }
+
+    private func load() async {
+        let saved = await loader.savedArticle(for: item.link)
+        if let saved {
+            article = saved.article
+            isLoading = false
+            guard Date().timeIntervalSince(saved.savedAt) > Self.maxSavedAge else { return }
+        }
+
         do {
-            try await fetchArticleContent()
-            isLoading = false
+            article = try await loader.download(item.link)
         } catch {
-            self.error = error
-            isLoading = false
+            didFail = article == nil
         }
+        isLoading = false
     }
-    
-    private func fetchArticleContent() async throws {
-        guard let url = URL(string: url) else {
-            throw URLError(.badURL)
-        }
-        
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 30
-        request.setValue("Mozilla/5.0 (watchOS) SwissNewsApp/1.0", forHTTPHeaderField: "User-Agent")
-        
-        let (data, response) = try await AppURLSession.default.data(for: request)
-        
-        guard let httpResponse = response as? HTTPURLResponse,
-              (200...299).contains(httpResponse.statusCode) else {
-            throw URLError(.badServerResponse)
-        }
-        
-        guard let html = String(data: data, encoding: .utf8) else {
-            throw URLError(.cannotDecodeContentData)
-        }
-        
-        let document = try SwiftSoup.parse(html)
-        var content = ""
-        
-        if url.absoluteString.contains("nzz.ch") {
-            subtitles.removeAll()
-            
-            var foundContent = false
-            
-            // Neue Struktur: Direkte Suche nach componenttype="p" und componenttype="subtitle"
-            let newStructureElements = try document.select("[componenttype='p'], [componenttype='subtitle']")
-            if !newStructureElements.isEmpty() {
-                for element in newStructureElements {
-                    let componentType = try element.attr("componenttype")
-                    let elementText = try element.text()
-                    
-                    if !elementText.isEmpty {
-                        switch componentType {
-                        case "subtitle":
-                            content += "\(elementText)\n\n"
-                            subtitles.insert(elementText)
-                        case "p":
-                            content += "\(elementText)\n\n"
-                        default:
-                            break
-                        }
-                    }
-                }
-                foundContent = true
-            }
-            
-            // Fallback 1: Alte Struktur [pagetype='Article']
-            if !foundContent {
-                let articleElements = try document.select("[pagetype='Article']")
-                if !articleElements.isEmpty() {
-                    for element in articleElements {
-                        let componentType = try element.attr("componenttype")
-                        let elementText = try element.text()
-                        
-                        if !elementText.isEmpty {
-                            switch componentType {
-                            case "subtitle":
-                                content += "\(elementText)\n\n"
-                                subtitles.insert(elementText)
-                            case "p":
-                                content += "\(elementText)\n\n"
-                            default:
-                                break
-                            }
-                        }
-                    }
-                    foundContent = true
-                }
-            }
-            
-            // Fallback 2: Klasse .articlecomponent
-            if !foundContent {
-                let articleComponents = try document.select(".articlecomponent")
-                if !articleComponents.isEmpty() {
-                    for element in articleComponents {
-                        let componentType = try element.attr("componenttype")
-                        let elementText = try element.text()
-                        
-                        if !elementText.isEmpty {
-                            switch componentType {
-                            case "subtitle":
-                                content += "\(elementText)\n\n"
-                                subtitles.insert(elementText)
-                            case "p":
-                                content += "\(elementText)\n\n"
-                            default:
-                                break
-                            }
-                        }
-                    }
-                    foundContent = true
-                }
-            }
-            
-            if !foundContent {
-                throw URLError(.cannotParseResponse)
-            }
-        } else {
-            subtitles.removeAll()
-            let possibleSelectors = [
-                "section.articlepage__article-content",
-                "div.article-content",
-                "article",
-                ".article__body"
-            ]
-            
-            var foundContent = false
-            for selector in possibleSelectors {
-                if let articleSection = try document.select(selector).first() {
-                    let lists = try articleSection.select("ul")
-                    let paragraphs = try articleSection.select("p")
-                    
-                    for list in lists {
-                        let items = try list.select("li")
-                        for item in items {
-                            let itemText = try item.text()
-                            content += "• \(itemText)\n"
-                        }
-                        content += "\n"
-                    }
-                    
-                    for paragraph in paragraphs {
-                        let paragraphText = try paragraph.text()
-                        if !paragraphText.isEmpty {
-                            content += "\(paragraphText)\n\n"
-                        }
-                    }
-                    
-                    foundContent = true
-                    break
-                }
-            }
-            
-            if !foundContent {
-                throw URLError(.cannotParseResponse)
-            }
-        }
-        
-        let cleanedContent = content.replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
-        articleContent = cleanedContent.trimmingCharacters(in: .whitespacesAndNewlines)
-        
-        if articleContent.isEmpty {
-            throw URLError(.zeroByteResource)
-        }
-    }
-} 
+}

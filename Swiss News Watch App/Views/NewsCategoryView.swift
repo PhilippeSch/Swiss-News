@@ -2,19 +2,24 @@ import SwiftUI
 
 struct NewsCategoryView: View {
     let title: String
-    let newsItems: [NewsItem]
+    let headlines: [Headline]
+    /// Names each article's source, for lists that mix several.
+    var showsSource = false
     @ObservedObject var readArticlesManager: ReadArticlesManager
+    let articleLoader: ArticleLoader
     @State private var isViewingArticle = false
     @State private var viewedArticles: Set<String> = []
     
     var body: some View {
         ScrollView {
-            if newsItems.isEmpty {
+            if headlines.isEmpty {
                 EmptyStateView()
             } else {
                 ArticleListView(
-                    newsItems: newsItems,
+                    headlines: headlines,
+                    showsSource: showsSource,
                     readArticlesManager: readArticlesManager,
+                    articleLoader: articleLoader,
                     isViewingArticle: $isViewingArticle,
                     viewedArticles: $viewedArticles
                 )
@@ -30,9 +35,7 @@ struct NewsCategoryView: View {
         .onDisappear {
             // Only mark articles as read when leaving the view if not going to read an article
             if !isViewingArticle {
-                for articleUrl in viewedArticles {
-                    readArticlesManager.markAsViewed(articleUrl)
-                }
+                readArticlesManager.markAsViewed(viewedArticles)
             }
         }
     }
@@ -53,17 +56,22 @@ private struct EmptyStateView: View {
 }
 
 private struct ArticleListView: View {
-    let newsItems: [NewsItem]
+    let headlines: [Headline]
+    let showsSource: Bool
     @ObservedObject var readArticlesManager: ReadArticlesManager
+    let articleLoader: ArticleLoader
     @Binding var isViewingArticle: Bool
     @Binding var viewedArticles: Set<String>
     
     var body: some View {
         LazyVStack(spacing: 12) {
-            ForEach(newsItems) { item in
+            ForEach(headlines) { headline in
+                let item = headline.item
                 ArticleRowView(
                     item: item,
+                    source: showsSource ? NewsSource.byId[headline.sourceId] : nil,
                     readArticlesManager: readArticlesManager,
+                    articleLoader: articleLoader,
                     isViewingArticle: $isViewingArticle
                 )
                 .accessibilityIdentifier("articleRow_\(item.guid)")
@@ -79,7 +87,9 @@ private struct ArticleListView: View {
 
 private struct ArticleRowView: View {
     let item: NewsItem
+    let source: NewsSource?
     @ObservedObject var readArticlesManager: ReadArticlesManager
+    let articleLoader: ArticleLoader
     @Binding var isViewingArticle: Bool
     
     /// Shared across rows — a stored property would allocate a formatter every
@@ -92,6 +102,15 @@ private struct ArticleRowView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let source {
+                HStack(spacing: 4) {
+                    SourceBadgeView(sourceId: source.id, size: 20)
+                    Text(verbatim: source.name)
+                        .font(.caption2)
+                        .foregroundColor(.gray)
+                }
+            }
+            
             Text(item.title)
                 .font(.headline)
                 .fixedSize(horizontal: false, vertical: true)
@@ -115,9 +134,9 @@ private struct ArticleRowView: View {
                 Spacer()
                 
                 ReadButton(
-                    title: item.title,
-                    url: item.link,
+                    item: item,
                     readArticlesManager: readArticlesManager,
+                    articleLoader: articleLoader,
                     isViewingArticle: $isViewingArticle
                 )
             }
@@ -182,19 +201,14 @@ private struct ArticleImageView: View {
 }
 
 private struct ReadButton: View {
-    let title: String
-    let url: String
+    let item: NewsItem
     @ObservedObject var readArticlesManager: ReadArticlesManager
+    let articleLoader: ArticleLoader
     @Binding var isViewingArticle: Bool
-    @State private var isNavigationActive = false
     
     var body: some View {
         NavigationLink {
-            ArticleView(
-                title: title,
-                url: url,
-                isPresented: $isNavigationActive
-            )
+            ArticleView(item: item, loader: articleLoader)
         } label: {
             Text("Lesen")
                 .font(.system(size: 14))
@@ -210,7 +224,7 @@ private struct ReadButton: View {
         // match this button by its "Lesen" label instead.
         .simultaneousGesture(TapGesture().onEnded {
             isViewingArticle = true
-            readArticlesManager.markAsViewed(url)
+            readArticlesManager.markAsViewed(item.link)
         })
     }
 }
@@ -219,7 +233,7 @@ private struct ReadButton: View {
     NavigationStack {
         NewsCategoryView(
             title: "News",
-            newsItems: [
+            headlines: [
                 NewsItem(
                     title: "Bundesrat beschliesst neue Massnahmen",
                     description: "Die Landesregierung hat an ihrer Sitzung weitreichende Entscheide gefällt und informiert die Öffentlichkeit.",
@@ -234,8 +248,10 @@ private struct ReadButton: View {
                     link: "https://example.com/2",
                     guid: "preview-2"
                 )
-            ],
-            readArticlesManager: ReadArticlesManager()
+            ].map { Headline(item: $0, sourceId: "srf") },
+            showsSource: true,
+            readArticlesManager: ReadArticlesManager(),
+            articleLoader: ArticleLoader()
         )
     }
 }

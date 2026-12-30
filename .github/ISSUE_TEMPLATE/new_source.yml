@@ -56,8 +56,10 @@ body:
     attributes:
       label: Quick checks
       options:
-        - label: The feed is publicly accessible without a login or paywall
+        - label: The feed itself is publicly accessible without a login
           required: true
+        - label: Many of the articles are for subscribers only
+          required: false
         - label: The feed includes article images (nice to have, not required)
           required: false
 

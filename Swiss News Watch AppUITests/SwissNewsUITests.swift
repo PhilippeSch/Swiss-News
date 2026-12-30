@@ -118,11 +118,7 @@ final class SwissNewsUITests: XCTestCase {
         XCTAssertTrue(categoryRow("srf_news_all").waitForExistence(timeout: timeout))
 
         // Reach a category in the lower part of the home screen.
-        var attempts = 0
-        while !lastCategory.isHittable && attempts < 8 {
-            app.swipeUp()
-            attempts += 1
-        }
+        scrollTo(lastCategory)
         XCTAssertTrue(lastCategory.isHittable, "Should be able to reach the lower category")
 
         lastCategory.tap()
@@ -166,18 +162,79 @@ final class SwissNewsUITests: XCTestCase {
         )
     }
 
-    func testSourceSelectionOpensFromSettings() throws {
+    func testCategoriesCanBeChangedInSettings() throws {
         openSettings()
+        app.buttons["sourcesButton"].tap()
 
-        let sourcesButton = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS 'Quellen'")
-        ).firstMatch
-        XCTAssertTrue(sourcesButton.waitForExistence(timeout: timeout), "Source selection should be reachable")
-        sourcesButton.tap()
+        let nzz = app.buttons["sourceRow_nzz"]
+        XCTAssertTrue(nzz.waitForExistence(timeout: timeout), "NZZ should lead the list")
+        nzz.tap()
+
+        let enabled = app.switches["sourceEnabled"]
+        XCTAssertTrue(enabled.waitForExistence(timeout: timeout))
+        enabled.tap()
+        XCTAssertTrue(
+            app.switches["categoryToggle_nzz_news_top"].waitForExistence(timeout: timeout),
+            "An enabled source should offer its categories"
+        )
+    }
+
+    // MARK: - Mixed list
+
+    func testAllHeadlinesShowsArticlesWithTheirSource() throws {
+        let row = app.buttons["allHeadlinesRow"]
+        XCTAssertTrue(row.waitForExistence(timeout: timeout))
+        XCTAssertTrue(categoryRow("srf_news_all").waitForExistence(timeout: timeout))
+        row.tap()
+
+        XCTAssertTrue(app.otherElements["articleList"].waitForExistence(timeout: timeout))
+        XCTAssertTrue(app.staticTexts["SRF"].firstMatch.waitForExistence(timeout: timeout))
+    }
+
+    // MARK: - Welcome screen
+
+    func testWelcomeScreenLeadsToTheFeedInTwoSteps() throws {
+        app.terminate()
+        app.launchArguments = [UITestLaunch.argument, UITestLaunch.firstLaunchArgument, "-AppleLanguages", "(de)"]
+        app.launch()
+
+        XCTAssertTrue(app.switches["language_de"].waitForExistence(timeout: timeout))
+        XCTAssertEqual(app.switches["language_de"].value as? String, "1", "The watch's language is preselected")
+        scrollTo(app.buttons["onboardingContinue"]).tap()
+
+        let nzz = app.switches["source_nzz"]
+        XCTAssertTrue(nzz.waitForExistence(timeout: timeout))
+        XCTAssertEqual(nzz.value as? String, "1", "NZZ is preselected")
+        scrollTo(app.buttons["onboardingDone"]).tap()
+
+        XCTAssertTrue(categoryRow("nzz_news_top").waitForExistence(timeout: timeout), "NZZ should come first")
+    }
+
+    func testChangedTimeFilterAppliesOnReturningHome() throws {
+        let row = categoryRow("srf_news_swiss")
+        XCTAssertTrue(categoryRow("srf_news_all").waitForExistence(timeout: timeout))
+        scrollTo(row)
+        let withOlderArticle = UITestLaunch.articlesPerCategory + 1
+        XCTAssertTrue(waitForUnreadCount(withOlderArticle, of: row), "48 hours include the older article")
+
+        openSettings()
+        app.staticTexts["Zeitraum"].tap()
+        let day = app.buttons["24 Stunden"]
+        XCTAssertTrue(day.waitForExistence(timeout: timeout), "The time spans should be offered")
+        day.tap()
+
+        // Choosing an option may already lead back to the settings.
+        var attempts = 0
+        while !app.buttons["settingsButton"].exists && attempts < 3 {
+            goBack()
+            attempts += 1
+            _ = app.buttons["settingsButton"].waitForExistence(timeout: 3)
+        }
+        scrollTo(row)
 
         XCTAssertTrue(
-            app.staticTexts["Willkommen bei Swiss News 👋"].waitForExistence(timeout: timeout),
-            "Source selection screen should open"
+            waitForUnreadCount(UITestLaunch.articlesPerCategory, of: row),
+            "24 hours should drop the older article at once, got '\(row.label)'"
         )
     }
 
@@ -199,6 +256,32 @@ final class SwissNewsUITests: XCTestCase {
 
     private func categoryRow(_ id: String) -> XCUIElement {
         app.buttons["categoryRow_\(id)"]
+    }
+
+    /// Looks further down first, then back up to the top. Rows off the screen
+    /// do not exist, and a fast swipe can jump past the one wanted.
+    @discardableResult
+    private func scrollTo(_ element: XCUIElement) -> XCUIElement {
+        var attempts = 0
+        while !(element.exists && element.isHittable) && attempts < 30 {
+            if attempts < 12 {
+                app.swipeUp(velocity: .slow)
+            } else {
+                app.swipeDown(velocity: .slow)
+            }
+            attempts += 1
+        }
+        XCTAssertTrue(element.exists, "Should be able to scroll to \(element)")
+        return element
+    }
+
+    private func waitForUnreadCount(_ expected: Int, of row: XCUIElement) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if row.exists, unreadCount(of: row) == expected { return true }
+            usleep(200_000)
+        }
+        return false
     }
 
     private func openFirstCategory() {
@@ -264,6 +347,7 @@ final class SwissNewsUITests: XCTestCase {
 /// from the UI test bundle.
 enum UITestLaunch {
     static let argument = "-UITesting"
+    static let firstLaunchArgument = "-UITestingFirstLaunch"
     static let articlesPerCategory = 4
     static let lastCategoryId = "srf_knowledge_all"
 }

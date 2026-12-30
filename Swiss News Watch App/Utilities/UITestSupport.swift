@@ -8,6 +8,8 @@ import Foundation
 /// affect a release build or a normal debug run.
 enum UITestSupport {
     static let launchArgument = "-UITesting"
+    /// Starts at the welcome screen instead of the seeded feed.
+    static let firstLaunchArgument = "-UITestingFirstLaunch"
 
     static var isActive: Bool {
         ProcessInfo.processInfo.arguments.contains(launchArgument)
@@ -28,7 +30,8 @@ enum UITestSupport {
         guard isActive else { return }
 
         let defaults = UserDefaults.standard
-        defaults.set(false, forKey: Constants.UserDefaults.firstLaunchKey)
+        let isFirstLaunch = ProcessInfo.processInfo.arguments.contains(firstLaunchArgument)
+        defaults.set(isFirstLaunch, forKey: Constants.UserDefaults.firstLaunchKey)
         defaults.set(true, forKey: Constants.UserDefaults.selectedCategoriesInitializedKey)
         defaults.set(48.0, forKey: Constants.UserDefaults.cutoffHoursKey)
         defaults.removeObject(forKey: Constants.UserDefaults.readArticlesKey)
@@ -38,6 +41,11 @@ enum UITestSupport {
         }
         if let sources = try? JSONEncoder().encode(Set(["srf"])) {
             defaults.set(sources, forKey: Constants.UserDefaults.selectedSourcesKey)
+        }
+
+        if isFirstLaunch {
+            defaults.removeObject(forKey: Constants.UserDefaults.selectedCategoriesKey)
+            defaults.removeObject(forKey: Constants.UserDefaults.selectedSourcesKey)
         }
 
         // Start from an empty cache so the first screen is always a fresh fetch.
@@ -54,6 +62,8 @@ enum UITestSupport {
 
     /// Number of articles each stubbed category returns.
     static let articlesPerCategory = 4
+    /// This feed carries one more article, 30 hours old, for the time filter.
+    static let feedWithOlderArticle = "1890"
 }
 
 /// Answers every request with a small deterministic feed, or a 1x1 JPEG for
@@ -103,12 +113,15 @@ final class UITestFeedProtocol: URLProtocol {
 
         // Name articles after the feed so each category is distinguishable.
         let slug = url.lastPathComponent
-        let items = (1...UITestSupport.articlesPerCategory).map { index in
-            """
+        let hasOlderArticle = slug == UITestSupport.feedWithOlderArticle
+        let count = UITestSupport.articlesPerCategory + (hasOlderArticle ? 1 : 0)
+        let items = (1...count).map { index in
+            let age: TimeInterval = index > UITestSupport.articlesPerCategory ? 30 * 3600 : Double(index) * 600
+            return """
             <item>
                 <title>Testartikel \(slug) Nummer \(index)</title>
                 <description>Zusammenfassung des Testartikels \(index) aus Feed \(slug).</description>
-                <pubDate>\(rfc822.string(from: Date().addingTimeInterval(Double(-index) * 600)))</pubDate>
+                <pubDate>\(rfc822.string(from: Date().addingTimeInterval(-age)))</pubDate>
                 <link>https://test.local/\(slug)/\(index)</link>
                 <guid>uitest-\(slug)-\(index)</guid>
                 <enclosure url="https://test.local/uitest-image/\(slug)-\(index).jpg" type="image/jpeg"/>

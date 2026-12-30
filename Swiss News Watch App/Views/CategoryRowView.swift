@@ -1,7 +1,10 @@
 import SwiftUI
 
-struct CategoryNavigationValue: Hashable {
-    let categoryId: String
+/// What the home screen can open.
+enum HomeRoute: Hashable {
+    case allHeadlines
+    case category(String)
+    case settings
 }
 
 struct CategoryRowView: View {
@@ -19,7 +22,7 @@ struct CategoryRowView: View {
     }
 
     var body: some View {
-        NavigationLink(value: CategoryNavigationValue(categoryId: category.id)) {
+        NavigationLink(value: HomeRoute.category(category.id)) {
             SectionHeaderView(
                 title: category.title,
                 count: unreadCount,
@@ -42,15 +45,19 @@ struct SectionHeaderView: View {
     
     var body: some View {
         HStack {
-            Image(NewsSource.available.first { $0.id == sourceId }?.logoName ?? "")
-                .resizable()
-                .scaledToFit()
-                .frame(height: 16)
+            SourceBadgeView(sourceId: sourceId)
                 .padding(.trailing, 4)
             
             Text(title)
             
             Spacer()
+            
+            if rssParser.failedCategories.contains(categoryId) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.caption2)
+                    .foregroundColor(.orange)
+                    .accessibilityLabel(Text("Nicht aktualisiert"))
+            }
             
             ZStack(alignment: .trailing) {
                 Text("\(count)")

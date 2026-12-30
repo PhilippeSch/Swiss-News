@@ -101,14 +101,45 @@ final class RSSParserTests: XCTestCase {
         XCTAssertTrue(StubURLProtocol.requestedURLs.isEmpty, "Only a changed time filter may force a fetch")
     }
 
-    func testChangingTheTimeFilterTriggersAFetch() async throws {
+    func testChangingTheTimeFilterAppliesWithoutAFetch() async throws {
         let original = settings.cutoffHours
         defer { settings.cutoffHours = original }
+        settings.cutoffHours = 72
+        let twoAndAHalfDaysAgo = Date().addingTimeInterval(-60 * 3600)
+        StubURLProtocol.responder = { _ in (200, FeedFixture.feed(publishedAt: twoAndAHalfDaysAgo)) }
+        await parser.fetchAllFeeds()
+        XCTAssertEqual(parser.headlines.count, 2)
 
-        settings.cutoffHours = original == 72 ? 24 : 72
-        try await Task.sleep(for: .seconds(2.5))
+        settings.cutoffHours = 24
+        try await Task.sleep(for: .seconds(0.2))
 
-        XCTAssertEqual(StubURLProtocol.requestedURLs.count, 1)
+        XCTAssertTrue(parser.headlines.isEmpty, "The narrower filter should apply at once")
+        XCTAssertEqual(StubURLProtocol.requestedURLs.count, 1, "Filtering is local")
+    }
+
+    func testReturningFromSettingsFetchesOnlyAfterAChange() async throws {
+        await parser.fetchAllFeeds()
+        await parser.refreshIfSelectionChanged()
+        XCTAssertEqual(StubURLProtocol.requestedURLs.count, 1, "Nothing changed")
+
+        settings.selectedCategories.insert("srf_sport_all")
+        await parser.refreshIfSelectionChanged()
+
+        XCTAssertEqual(parser.newsItems["srf_sport_all"]?.count, 2)
+    }
+
+    func testNewerFetchReplacesTheRunningOne() async throws {
+        StubURLProtocol.responseDelay = 0.3
+        async let first: Void = parser.fetchAllFeeds()
+        try await Task.sleep(for: .seconds(0.1))
+        settings.selectedCategories = ["srf_sport_all"]
+        await parser.fetchAllFeeds(force: true)
+        await first
+
+        XCTAssertEqual(Set(parser.newsItems.keys), ["srf_sport_all"], "Only the current selection should remain")
+        XCTAssertTrue(parser.loadingCategories.isEmpty)
+        XCTAssertFalse(parser.state.isLoading)
+        XCTAssertTrue(parser.failedCategories.isEmpty, "A replaced fetch is not a failure")
     }
 
     func testFetchedContentIsPersistedAndRestored() async throws {
@@ -183,7 +214,7 @@ final class RSSParserTests: XCTestCase {
         XCTAssertLessThan(elapsed, 1.0, "10 feeds x 0.2s should overlap, not run sequentially (2.0s)")
         XCTAssertGreaterThan(StubURLProtocol.maxConcurrentRequests, 1, "Fetches should overlap")
         XCTAssertLessThanOrEqual(
-            StubURLProtocol.maxConcurrentRequests, 5,
+            StubURLProtocol.maxConcurrentRequests, RSSFeedParser.maxConcurrentFetches,
             "Concurrency should stay bounded, saw \(StubURLProtocol.maxConcurrentRequests) in flight"
         )
     }
@@ -219,7 +250,9 @@ final class RSSParserTests: XCTestCase {
         await parser.fetchAllFeeds()
 
         XCTAssertEqual(parser.newsItems["srf_sport_all"]?.count, 2, "Healthy feed should still load")
-        XCTAssertNotNil(parser.state.error, "The failing feed should still surface an error")
+        XCTAssertNil(parser.state.error, "One dead feed must not raise an alert for the whole app")
+        XCTAssertEqual(parser.failedCategories, ["srf_news_all"], "It is marked on its row instead")
+        XCTAssertFalse(parser.isOffline)
         XCTAssertTrue(parser.loadingCategories.isEmpty, "All spinners should clear")
     }
 
@@ -229,6 +262,17 @@ final class RSSParserTests: XCTestCase {
         await parser.fetchAllFeeds()
 
         XCTAssertNotNil(parser.state.error, "A 500 should surface as an error state")
+    }
+
+    func testLosingTheConnectionKeepsTheArticles() async throws {
+        await parser.fetchAllFeeds()
+        StubURLProtocol.responder = { _ in (500, Data()) }
+
+        await parser.fetchAllFeeds(force: true)
+
+        XCTAssertEqual(parser.newsItems["srf_news_all"]?.count, 2)
+        XCTAssertTrue(parser.isOffline)
+        XCTAssertNil(parser.state.error, "With articles to read there is no need for an alert")
     }
 
     func testNotAcceptableFeedIsSkippedSilently() async throws {
@@ -242,14 +286,75 @@ final class RSSParserTests: XCTestCase {
 
     func testItemsOlderThanCutoffAreFiltered() async throws {
         settings.cutoffHours = 48
-        let threeDaysAgo = Date().addingTimeInterval(-72 * 3600)
-        StubURLProtocol.responder = { _ in (200, FeedFixture.feed(publishedAt: threeDaysAgo)) }
+        let old = item("alt", hoursAgo: 72), new = item("neu", hoursAgo: 1)
+        StubURLProtocol.responder = { _ in (200, self.rssFeed([old, new])) }
 
         await parser.fetchAllFeeds()
 
-        XCTAssertEqual(parser.newsItems["srf_news_all"], [], "Stale items should be filtered out")
+        XCTAssertEqual(parser.items(for: "srf_news_all").map(\.title), ["neu"])
+        XCTAssertEqual(parser.headlines.map(\.item.title), ["neu"])
     }
 
+    func testQuietCategoryShowsItsLatestArticles() async throws {
+        settings.cutoffHours = 48
+        StubURLProtocol.responder = { _ in
+            (200, self.rssFeed((1...9).map { self.item("Artikel \($0)", hoursAgo: 100 + $0) }))
+        }
+
+        await parser.fetchAllFeeds()
+
+        XCTAssertEqual(
+            parser.items(for: "srf_news_all").map(\.title),
+            (1...5).map { "Artikel \($0)" },
+            "An empty category looks broken, so the latest few stay visible"
+        )
+        XCTAssertTrue(parser.headlines.isEmpty, "The merged list sticks to the time filter")
+    }
+
+    func testRepeatedArticlesInAFeedAreDropped() async throws {
+        StubURLProtocol.responder = { _ in
+            (200, self.rssFeed([self.item("A", hoursAgo: 1), self.item("A", hoursAgo: 1)]))
+        }
+
+        await parser.fetchAllFeeds()
+
+        XCTAssertEqual(parser.newsItems["srf_news_all"]?.count, 1)
+    }
+
+    // MARK: - Atom
+
+    func testParsesAtomEntries() async throws {
+        let items = try await parseTestFeed("""
+            <?xml version="1.0" encoding="UTF-8"?>
+            <feed xmlns="http://www.w3.org/2005/Atom"><title>Watson</title>
+            <link rel="self" href="https://www.watson.ch/feed"/>
+            <entry>
+                <published>2026-12-30T12:34:47Z</published><updated>2026-12-30T13:00:00Z</updated>
+                <title>Der Vulkan</title>
+                <content type="html">&lt;img src="https://cdn.test/v.jpg" /&gt;&lt;p&gt;Lang&lt;/p&gt;</content>
+                <description>Kurz</description>
+                <link rel="alternate" type="text/html" href="https://www.watson.ch/1"/>
+                <link rel="replies" href="https://www.watson.ch/1/kommentare"/>
+                <id>https://www.watson.ch/!1</id>
+                <author><name>Jemand</name></author>
+            </entry></feed>
+            """.data(using: .utf8)!)
+
+        let item = try XCTUnwrap(items.first)
+        XCTAssertEqual(items.count, 1)
+        XCTAssertEqual(item.title, "Der Vulkan")
+        XCTAssertEqual(item.cleanDescription, "Kurz")
+        XCTAssertEqual(item.link, "https://www.watson.ch/1")
+        XCTAssertEqual(item.guid, "https://www.watson.ch/!1")
+        XCTAssertEqual(item.imageUrl?.absoluteString, "https://cdn.test/v.jpg")
+        XCTAssertEqual(item.pubDate, try Date("2026-12-30T12:34:47Z", strategy: .iso8601))
+    }
+
+    func testMissingGuidFallsBackToTheLink() async throws {
+        let items = try await parseTestFeed(feed(withItemBody: "<title>T</title><link>https://test.ch/1</link>"))
+
+        XCTAssertEqual(items.first?.guid, "https://test.ch/1")
+    }
 
     // MARK: - Parse-time derivation
 
@@ -398,6 +503,15 @@ final class RSSParserTests: XCTestCase {
     }
 
     // Helper methods
+    nonisolated private func item(_ title: String, hoursAgo: Int) -> String {
+        let date = Date().addingTimeInterval(Double(-hoursAgo) * 3600).formatted(.iso8601)
+        return "<item><title>\(title)</title><link>https://test.ch/\(title)</link><guid>\(title)</guid><pubDate>\(date)</pubDate></item>"
+    }
+
+    nonisolated private func rssFeed(_ items: [String]) -> Data {
+        Data("<rss version=\"2.0\"><channel>\(items.joined())</channel></rss>".utf8)
+    }
+
     private func feed(withItemBody itemBody: String) -> Data {
         """
         <?xml version="1.0" encoding="UTF-8"?>

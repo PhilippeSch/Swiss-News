@@ -56,6 +56,8 @@ final class ModelTests: XCTestCase {
     }
 
     func testSettingsDefaultValues() {
+        // UI tests on the same simulator leave their time filter behind.
+        UserDefaults.standard.removeObject(forKey: Constants.UserDefaults.cutoffHoursKey)
         let settings = Settings()
         XCTAssertEqual(settings.cutoffHours, 48.0)
         XCTAssertFalse(settings.selectedCategories.isEmpty)

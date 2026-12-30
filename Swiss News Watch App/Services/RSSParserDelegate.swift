@@ -1,5 +1,6 @@
 import Foundation
 
+/// Reads RSS 2.0 items and, for publishers such as Watson, Atom entries.
 final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable {
     private var currentElement = ""
     private var currentTitle = ""
@@ -7,6 +8,9 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
     private var currentPubDate = ""
     private var currentLink = ""
     private var currentGuid = ""
+    private var currentUpdated = ""
+    private var currentSummary = ""
+    private var currentContent = ""
     private var currentEnclosureUrl = ""
     private var currentMediaThumbnail = ""
     private var currentMediaContent = ""
@@ -14,13 +18,18 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
     
     var newsItems: [NewsItem] = []
     
+    private static let itemElements: Set<String> = ["item", "entry"]
+
     func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?, qualifiedName qName: String?, attributes attributeDict: [String: String] = [:]) {
-        if elementName == "item" {
+        if Self.itemElements.contains(elementName) {
             currentTitle = ""
             currentDescription = ""
             currentLink = ""
             currentPubDate = ""
             currentGuid = ""
+            currentUpdated = ""
+            currentSummary = ""
+            currentContent = ""
             currentEnclosureUrl = ""
             currentMediaThumbnail = ""
             currentMediaContent = ""
@@ -30,11 +39,14 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
         } else if elementName == "media:thumbnail" {
             currentMediaThumbnail = attributeDict["url"] ?? ""
         } else if elementName == "media:content" {
-            if let url = attributeDict["url"], 
-               let type = attributeDict["type"], 
-               type.starts(with: "image/") {
+            if let url = attributeDict["url"],
+               attributeDict["type"]?.starts(with: "image/") == true || attributeDict["medium"] == "image" {
                 currentMediaContent = url
             }
+        } else if elementName == "link", parsingItem, let href = attributeDict["href"],
+                  attributeDict["rel"] ?? "alternate" == "alternate" {
+            // Atom carries the address in an attribute instead of the text.
+            currentLink = href
         }
         currentElement = elementName
     }
@@ -44,9 +56,12 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
             switch currentElement {
             case "title": currentTitle += string
             case "description": currentDescription += string
-            case "pubDate": currentPubDate += string
+            case "summary": currentSummary += string
+            case "content", "content:encoded": currentContent += string
+            case "pubDate", "published": currentPubDate += string
+            case "updated": currentUpdated += string
             case "link": currentLink += string
-            case "guid": currentGuid += string
+            case "guid", "id": currentGuid += string
             default: break
             }
         }
@@ -84,11 +99,12 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
     private var currentImageUrl: URL? {
         let candidate = extractImageFromDescription(currentDescription)
             ?? [currentMediaContent, currentMediaThumbnail, currentEnclosureUrl].first { !$0.isEmpty }
+            ?? extractImageFromDescription(currentContent)
         return candidate.flatMap(URL.init(string:))
     }
 
     func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        if elementName == "item" {
+        if Self.itemElements.contains(elementName) {
             parsingItem = false
 
             // The 20 Minuten feeds occasionally carry a broken entry without a
@@ -96,14 +112,23 @@ final class RSSParserDelegate: NSObject, XMLParserDelegate, @unchecked Sendable 
             let title = currentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !title.isEmpty else { return }
 
-            let pubDate = Self.parsePubDate(currentPubDate.trimmingCharacters(in: .whitespacesAndNewlines)) ?? Date()
+            let published = [currentPubDate, currentUpdated]
+                .lazy
+                .compactMap { Self.parsePubDate($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+                .first
+            let description = [currentDescription, currentSummary]
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .first { !$0.isEmpty }
+            let link = currentLink.trimmingCharacters(in: .whitespacesAndNewlines)
+            let guid = currentGuid.trimmingCharacters(in: .whitespacesAndNewlines)
 
             let newsItem = NewsItem(
                 title: title,
-                description: currentDescription.trimmingCharacters(in: .whitespacesAndNewlines),
-                pubDate: pubDate,
-                link: currentLink.trimmingCharacters(in: .whitespacesAndNewlines),
-                guid: currentGuid.trimmingCharacters(in: .whitespacesAndNewlines),
+                description: description ?? "",
+                pubDate: published ?? Date(),
+                link: link,
+                // Lists need a stable identity even when a feed omits it.
+                guid: guid.isEmpty ? link : guid,
                 imageUrl: currentImageUrl
             )
             newsItems.append(newsItem)

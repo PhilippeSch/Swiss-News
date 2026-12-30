@@ -10,7 +10,7 @@ Der Schutz Ihrer persönlichen Daten ist uns wichtig. Diese App sammelt keine pe
 
 ### Verwendung von Drittanbieter-Diensten:
 
-Die App verwendet öffentliche RSS-Feeds, um Nachrichten anzuzeigen. Diese Feeds beinhalten keine persönlichen Informationen und werden lediglich genutzt, um Nachrichteninhalte anzuzeigen.
+Die App verwendet öffentliche RSS-Feeds, um Nachrichten anzuzeigen. Diese Feeds beinhalten keine persönlichen Informationen und werden lediglich genutzt, um Nachrichteninhalte anzuzeigen. Für das Offline-Lesen lädt die App die Artikelseiten der gewählten Quellen und speichert die Texte ausschliesslich auf Ihrer Uhr. Das lässt sich in den Einstellungen ausschalten.
 
 ### Links zu externen Webseiten:
 
@@ -30,7 +30,7 @@ La protection de vos données personnelles nous importe. Cette application ne co
 
 ### Utilisation de services tiers :
 
-L'application utilise des flux RSS publics pour afficher les actualités. Ces flux ne contiennent aucune information personnelle et sont uniquement utilisés pour afficher le contenu des actualités.
+L'application utilise des flux RSS publics pour afficher les actualités. Ces flux ne contiennent aucune information personnelle et sont uniquement utilisés pour afficher le contenu des actualités. Pour la lecture hors ligne, l'application charge les pages d'articles des sources choisies et enregistre les textes uniquement sur votre montre. Cette fonction peut être désactivée dans les paramètres.
 
 ### Liens vers des sites web externes :
 
@@ -50,7 +50,7 @@ La protezione dei vostri dati personali è importante per noi. Questa app non ra
 
 ### Utilizzo di servizi di terze parti:
 
-L'app utilizza feed RSS pubblici per visualizzare le notizie. Questi feed non contengono informazioni personali e vengono utilizzati solo per visualizzare i contenuti delle notizie.
+L'app utilizza feed RSS pubblici per visualizzare le notizie. Questi feed non contengono informazioni personali e vengono utilizzati solo per visualizzare i contenuti delle notizie. Per la lettura offline, l'app carica le pagine degli articoli delle fonti scelte e salva i testi esclusivamente sul vostro orologio. La funzione può essere disattivata nelle impostazioni.
 
 ### Link a siti web esterni:
 

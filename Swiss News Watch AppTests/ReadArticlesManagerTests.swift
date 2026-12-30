@@ -39,4 +39,14 @@ final class ReadArticlesManagerTests: XCTestCase {
         let newManager = ReadArticlesManager()
         XCTAssertTrue(newManager.isRead(testUrl1))
     }
-} 
+
+    func testOldestEntriesAreDroppedBeyondTheLimit() {
+        let manager = ReadArticlesManager(maxHistory: 2)
+
+        manager.markAsViewed(["a", "b"])
+        manager.markAsViewed("c")
+
+        XCTAssertEqual(manager.readArticles, ["b", "c"])
+        XCTAssertEqual(ReadArticlesManager(maxHistory: 2).readArticles, ["b", "c"])
+    }
+}

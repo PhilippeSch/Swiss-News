@@ -9,25 +9,32 @@ import SwiftUI
 import WatchKit
 
 struct ContentView: View {
-    @StateObject private var settings = Settings()
+    @StateObject private var settings: Settings
     @StateObject private var rssParser: RSSFeedParser
+    @StateObject private var prefetcher: ArticlePrefetcher
     @StateObject private var readArticlesManager = ReadArticlesManager()
     @State private var currentTime = Date()
     @Environment(\.scenePhase) private var scenePhase
-    @State private var isRefreshing = false
     @State private var showWelcome = false
     @State private var hasCheckedFirstLaunch = false
     /// Drives navigation so returning to the root can be detected.
-    @State private var navigationPath: [CategoryNavigationValue] = []
+    @State private var navigationPath: [HomeRoute] = []
     /// The category last opened, so the list can scroll back to it.
     @State private var lastVisitedCategoryId: String?
     
+    private let articleLoader: ArticleLoader
     let timer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
     
     init() {
         let settings = Settings()
+        let articleLoader = ArticleLoader()
+        let prefetcher = ArticlePrefetcher(loader: articleLoader)
+        self.articleLoader = articleLoader
         self._settings = StateObject(wrappedValue: settings)
-        self._rssParser = StateObject(wrappedValue: RSSFeedParser(settings: settings))
+        self._prefetcher = StateObject(wrappedValue: prefetcher)
+        self._rssParser = StateObject(
+            wrappedValue: RSSFeedParser(settings: settings, prefetcher: prefetcher)
+        )
     }
     
     var body: some View {
@@ -37,7 +44,8 @@ struct ContentView: View {
                     HeaderView(
                         lastUpdate: rssParser.state.lastUpdate,
                         currentTime: currentTime,
-                        rssParser: rssParser
+                        rssParser: rssParser,
+                        prefetcher: prefetcher
                     )
                     .id("top")
                     .listRowInsets(EdgeInsets(top: -20, leading: 15, bottom: -8, trailing: 15))
@@ -49,7 +57,7 @@ struct ContentView: View {
                         readArticlesManager: readArticlesManager
                     )
 
-                    SettingsButton(settings: settings, rssParser: rssParser, showWelcome: $showWelcome)
+                    SettingsButton()
 
                     #if DEBUG
                     DebugSection(
@@ -62,29 +70,22 @@ struct ContentView: View {
                 .onChange(of: navigationPath) { _, newPath in
                     // Returned to the home screen: put the category the user
                     // came back from back under their eyes, instead of the top.
-                    guard newPath.isEmpty, let categoryId = lastVisitedCategoryId else { return }
+                    guard newPath.isEmpty else { return }
+                    // Sources or categories may have changed in the settings.
+                    Task { await rssParser.refreshIfSelectionChanged() }
+                    guard let categoryId = lastVisitedCategoryId else { return }
                     proxy.scrollTo("category_\(categoryId)", anchor: .center)
                 }
             }
-            .navigationDestination(for: CategoryNavigationValue.self) { navigationValue in
-                if let category = NewsCategory.available.first(where: { $0.id == navigationValue.categoryId }) {
-                    NewsCategoryView(
-                        title: category.title,
-                        newsItems: rssParser.newsItems[navigationValue.categoryId] ?? [],
-                        readArticlesManager: readArticlesManager
-                    )
-                    .onAppear {
-                        lastVisitedCategoryId = navigationValue.categoryId
-                    }
-                }
-            }
+            .navigationDestination(for: HomeRoute.self, destination: destination)
             .listStyle(.plain)
             .refreshable {
                 // Manual refresh always fetches, regardless of cache age.
                 await rssParser.fetchAllFeeds(force: true)
             }
             .task {
-                guard !ProcessInfo.processInfo.isRunningInPreview else { return }
+                // Before the welcome screen is done, nobody has asked for anything.
+                guard !ProcessInfo.processInfo.isRunningInPreview, !settings.isFirstLaunch else { return }
                 // Show the last known articles first, then refresh behind them.
                 await rssParser.loadCachedContent()
                 await rssParser.fetchAllFeeds()
@@ -97,7 +98,8 @@ struct ContentView: View {
                 }
             }
             .onChange(of: scenePhase) { _, newPhase in
-                if newPhase == .active, !ProcessInfo.processInfo.isRunningInPreview {
+                if newPhase == .active, hasCheckedFirstLaunch, !showWelcome,
+                   !ProcessInfo.processInfo.isRunningInPreview {
                     Task {
                         // Throttled: a wrist-raise within the validity window is a no-op.
                         await rssParser.fetchAllFeeds()
@@ -108,11 +110,13 @@ struct ContentView: View {
                 currentTime = time
             }
             .sheet(isPresented: $showWelcome) {
-                SourceSelectionView(
-                    settings: settings,
-                    rssParser: rssParser,
-                    showWelcome: $showWelcome
-                )
+                // Also reached when the screen is closed without a choice; the
+                // defaults apply then.
+                Task { await rssParser.fetchAllFeeds(force: true) }
+            } content: {
+                OnboardingView(settings: settings) {
+                    showWelcome = false
+                }
             }
             .alert(String(localized: "Fehler beim Laden"), isPresented: .init(
                 get: { rssParser.state.error != nil },
@@ -136,17 +140,40 @@ struct ContentView: View {
             }
         }
     }
+
+    @ViewBuilder
+    private func destination(for route: HomeRoute) -> some View {
+        switch route {
+        case .allHeadlines:
+            NewsCategoryView(
+                title: String(localized: "Alle Schlagzeilen"),
+                headlines: rssParser.headlines,
+                showsSource: true,
+                readArticlesManager: readArticlesManager,
+                articleLoader: articleLoader
+            )
+            .onAppear { lastVisitedCategoryId = nil }
+        case .category(let categoryId):
+            if let category = NewsCategory.byId[categoryId] {
+                NewsCategoryView(
+                    title: category.title,
+                    headlines: rssParser.items(for: categoryId).map {
+                        Headline(item: $0, sourceId: category.sourceId)
+                    },
+                    readArticlesManager: readArticlesManager,
+                    articleLoader: articleLoader
+                )
+                .onAppear { lastVisitedCategoryId = categoryId }
+            }
+        case .settings:
+            SettingsView(settings: settings)
+        }
+    }
 }
 
 private struct SettingsButton: View {
-    let settings: Settings
-    let rssParser: RSSFeedParser
-    @Binding var showWelcome: Bool
-    
     var body: some View {
-        NavigationLink {
-            SettingsView(settings: settings, rssParser: rssParser, showWelcome: $showWelcome)
-        } label: {
+        NavigationLink(value: HomeRoute.settings) {
             Image(systemName: "gear")
                 .frame(maxWidth: .infinity, alignment: .center)
         }
@@ -187,6 +214,7 @@ private struct HeaderView: View {
     let lastUpdate: Date?
     let currentTime: Date
     @ObservedObject var rssParser: RSSFeedParser
+    @ObservedObject var prefetcher: ArticlePrefetcher
     
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -198,6 +226,14 @@ private struct HeaderView: View {
                 Text("News Feeds updating...")
                     .font(.caption2)
                     .foregroundColor(.gray)
+            } else if let progress = prefetcher.progress {
+                Text("Offline speichern: \(progress.done)/\(progress.total)")
+                    .font(.caption2)
+                    .foregroundColor(.gray)
+            } else if rssParser.isOffline, let lastUpdate {
+                Text("Offline – Stand \(timeAgoText(from: lastUpdate, relativeTo: currentTime))")
+                    .font(.caption2)
+                    .foregroundColor(.orange)
             } else if let lastUpdate = lastUpdate {
                 Text("Updated: \(timeAgoText(from: lastUpdate, relativeTo: currentTime))")
                     .font(.caption2)

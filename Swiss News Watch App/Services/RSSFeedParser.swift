@@ -3,55 +3,105 @@ import Combine
 
 @MainActor
 class RSSFeedParser: ObservableObject {
-    @Published var newsItems: [String: [NewsItem]] = [:]
+    /// Everything the feeds delivered, by category. Views want `items(for:)`,
+    /// which applies the time filter.
+    @Published private(set) var newsItems: [String: [NewsItem]] = [:]
+    /// The articles of all active categories in one list, newest first.
+    @Published private(set) var headlines: [Headline] = []
     @Published private(set) var state: LoadingState = .idle
-    @Published var loadingCategories: Set<String> = []
-    @Published var settings: Settings
-    @Published private(set) var isSettingsViewActive = false
-    
+    @Published private(set) var loadingCategories: Set<String> = []
+    /// Categories whose last fetch failed. Their previous articles stay listed.
+    @Published private(set) var failedCategories: Set<String> = []
+    /// True when the last fetch reached no publisher at all.
+    @Published private(set) var isOffline = false
+    let settings: Settings
+
     private var refreshTask: Task<Void, Never>?
-    private var settingsObserver: AnyCancellable?
+    private var settingsObservers: Set<AnyCancellable> = []
+    private var fetchedCategoryIds: Set<String>?
     private let urlSession: URLSession
     private let cache: NewsCacheStore?
+    private let prefetcher: ArticlePrefetcher?
 
-    init(settings: Settings, urlSession: URLSession? = nil, cache: NewsCacheStore? = NewsCacheStore()) {
+    /// - Parameter prefetcher: saves article texts once the feeds are in. Nil
+    ///   leaves offline reading off.
+    init(
+        settings: Settings,
+        urlSession: URLSession? = nil,
+        cache: NewsCacheStore? = NewsCacheStore(),
+        prefetcher: ArticlePrefetcher? = nil
+    ) {
         self.settings = settings
         self.urlSession = urlSession ?? AppURLSession.default
         self.cache = cache
-        setupSettingsObserver()
+        self.prefetcher = prefetcher
+        observeSettings()
     }
 
-    private func setupSettingsObserver() {
-        // A published property emits its current value on subscription. Without
-        // dropping it, every launch would force a second fetch of all feeds.
-        settingsObserver = settings.$cutoffHours
+    private func observeSettings() {
+        // Published properties emit before they are set, hence the hop to the
+        // next main queue turn. Filtering happens locally, without a fetch.
+        settings.$cutoffHours
             .dropFirst()
-            .debounce(for: .seconds(2), scheduler: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self = self else { return }
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateHeadlines() }
+            .store(in: &settingsObservers)
 
-                if !self.isSettingsViewActive {
-                    Task {
-                        // A changed time filter must re-filter regardless of age.
-                        await self.fetchAllFeeds(force: true)
-                    }
-                }
-            }
+        settings.$savesArticlesOffline
+            .dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.saveArticlesOffline() }
+            .store(in: &settingsObservers)
     }
+
+    // MARK: - Reading
+
+    /// The articles to show for a category: those inside the time filter, or
+    /// the latest few when a quiet category has none.
+    func items(for categoryId: String) -> [NewsItem] {
+        let items = newsItems[categoryId] ?? []
+        let recent = Self.filter(items, cutoffHours: settings.cutoffHours)
+        guard recent.isEmpty else { return recent }
+        return Array(items.sorted { $0.pubDate > $1.pubDate }.prefix(Constants.Feed.quietCategoryItemCount))
+    }
+
+    private static func filter(_ items: [NewsItem], cutoffHours: Double) -> [NewsItem] {
+        guard cutoffHours > 0 else { return items }
+        let cutoffDate = Date().addingTimeInterval(-cutoffHours * 3600)
+        return items.filter { $0.pubDate > cutoffDate }
+    }
+
+    private func updateHeadlines() {
+        let categories = settings.activeCategories.map { category in
+            (sourceId: category.sourceId,
+             items: Self.filter(newsItems[category.id] ?? [], cutoffHours: settings.cutoffHours))
+        }
+        let merged = Headline.merged(categories, limit: Constants.Feed.maxHeadlines)
+        if merged != headlines {
+            headlines = merged
+        }
+    }
+
+    // MARK: - Loading
 
     /// Restores the last persisted articles so the first frame has content.
     /// Does nothing once a fetch has already produced results.
     func loadCachedContent() async {
         guard case .idle = state, let cache else { return }
         guard let snapshot = await cache.load(), !snapshot.itemsByCategory.isEmpty else { return }
+        guard case .idle = state else { return }
 
         newsItems = snapshot.itemsByCategory
         state = .loaded(snapshot.savedAt)
+        updateHeadlines()
     }
-    
+
     /// How many feeds may be in flight at once. Enough to hide latency without
     /// opening a socket per category.
-    private static let maxConcurrentFetches = 5
+    static let maxConcurrentFetches = 8
+
+    /// The merged list is rebuilt at most this often while feeds arrive.
+    private static let headlineUpdateInterval: TimeInterval = 0.5
 
     private struct FeedResult: Sendable {
         let categoryId: String
@@ -62,29 +112,70 @@ class RSSFeedParser: ObservableObject {
     /// - Parameter force: bypasses the freshness check. Pull-to-refresh and an
     ///   explicit retry always fetch; a wrist-raise does not.
     func fetchAllFeeds(force: Bool = false) async {
-        if !force, let lastUpdate = state.lastUpdate,
-           Date().timeIntervalSince(lastUpdate) < Constants.Network.cacheValidityDuration {
-            return
+        if !force {
+            if let refreshTask {
+                await refreshTask.value
+                return
+            }
+            if let lastUpdate = state.lastUpdate, !isMissingCategories,
+               Date().timeIntervalSince(lastUpdate) < Constants.Network.cacheValidityDuration {
+                fetchedCategoryIds = Set(settings.activeCategories.map(\.id))
+                // Nothing to refresh, so carry on where saving was interrupted.
+                if prefetcher?.progress == nil {
+                    saveArticlesOffline()
+                }
+                return
+            }
         }
 
-        state = .loading(lastUpdate: state.lastUpdate)
-
-        let categories = NewsCategory.available.filter {
-            settings.selectedSources.contains($0.sourceId) && settings.selectedCategories.contains($0.id)
+        // The newest request wins: it knows the current selection. Running it
+        // in a task of its own keeps it alive when the calling view goes away.
+        let previous = refreshTask
+        previous?.cancel()
+        let task = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await performFetch()
         }
-        loadingCategories = Set(categories.map(\.id))
+        refreshTask = task
+        await task.value
+        if refreshTask == task {
+            refreshTask = nil
+        }
+    }
+
+    /// Fetches again if other categories are selected than were last fetched.
+    func refreshIfSelectionChanged() async {
+        guard Set(settings.activeCategories.map(\.id)) != fetchedCategoryIds else { return }
+        await fetchAllFeeds(force: true)
+    }
+
+    private var isMissingCategories: Bool {
+        settings.activeCategories.contains { newsItems[$0.id] == nil && !failedCategories.contains($0.id) }
+    }
+
+    private func performFetch() async {
+        let categories = settings.activeCategories
+        let categoryIds = Set(categories.map(\.id))
+        let lastUpdate = state.lastUpdate
+
+        // Headlines first: nothing else may compete for the connection.
+        prefetcher?.cancel()
+        fetchedCategoryIds = categoryIds
+        newsItems = newsItems.filter { categoryIds.contains($0.key) }
+        failedCategories.formIntersection(categoryIds)
+        state = .loading(lastUpdate: lastUpdate)
+        loadingCategories = categoryIds
+        updateHeadlines()
 
         guard !categories.isEmpty else {
-            state = .loaded(state.lastUpdate ?? Date())
+            state = .loaded(lastUpdate ?? Date())
             return
         }
 
-        // Read main-actor state once, so the child tasks capture only Sendable values.
         let session = urlSession
-        let cutoffHours = settings.cutoffHours
-
-        var hasNewData = false
         var errorsByCategory: [String: AppError] = [:]
+        var lastHeadlineUpdate = Date()
 
         // Bounded concurrency: start a window of fetches, then top it up as each
         // one lands, so total time approaches the slowest feed rather than the sum.
@@ -93,37 +184,81 @@ class RSSFeedParser: ObservableObject {
 
             for _ in 0..<Self.maxConcurrentFetches {
                 guard let category = pending.next() else { break }
-                group.addTask { await Self.loadFeed(for: category, using: session, cutoffHours: cutoffHours) }
+                group.addTask { await Self.loadFeed(for: category, using: session) }
             }
 
             // This loop runs on the main actor, so results are applied as they
             // arrive and each category's spinner clears independently.
             while let result = await group.next() {
+                guard !Task.isCancelled else {
+                    group.cancelAll()
+                    break
+                }
                 if let items = result.items {
                     if newsItems[result.categoryId] != items {
                         newsItems[result.categoryId] = items
-                        hasNewData = true
                     }
+                    failedCategories.remove(result.categoryId)
                 } else if let error = result.error {
                     errorsByCategory[result.categoryId] = error
+                    failedCategories.insert(result.categoryId)
                 }
                 loadingCategories.remove(result.categoryId)
 
+                if Date().timeIntervalSince(lastHeadlineUpdate) > Self.headlineUpdateInterval {
+                    updateHeadlines()
+                    lastHeadlineUpdate = Date()
+                }
+
                 if let category = pending.next() {
-                    group.addTask { await Self.loadFeed(for: category, using: session, cutoffHours: cutoffHours) }
+                    group.addTask { await Self.loadFeed(for: category, using: session) }
                 }
             }
         }
 
-        if let firstError = categories.compactMap({ errorsByCategory[$0.id] }).first {
-            state = .error(firstError) // Show first error, in category order
-        } else if hasNewData {
-            state = .loaded(Date()) // Only update timestamp if we got new data
-        } else {
-            state = .loaded(state.lastUpdate ?? Date()) // Keep existing timestamp
+        // A newer fetch has taken over and reports the outcome.
+        guard !Task.isCancelled else {
+            state = lastUpdate.map(LoadingState.loaded) ?? .idle
+            return
         }
 
-        await persistCache()
+        updateHeadlines()
+
+        // One dead feed is marked on its row. Only a complete failure concerns
+        // the whole app, and with saved articles to read it is no error either.
+        isOffline = errorsByCategory.count == categories.count
+        if !isOffline {
+            state = .loaded(Date())
+        } else if newsItems.isEmpty, let error = categories.lazy.compactMap({ errorsByCategory[$0.id] }).first {
+            state = .error(error)
+        } else {
+            state = .loaded(lastUpdate ?? Date())
+        }
+
+        if !isOffline {
+            await persistCache()
+            saveArticlesOffline()
+        }
+    }
+
+    /// Queues the article texts, newest first, now that the headlines are in.
+    private func saveArticlesOffline() {
+        guard let prefetcher else { return }
+        guard settings.savesArticlesOffline else {
+            prefetcher.start(links: [], keeping: [])
+            return
+        }
+
+        var seen: Set<String> = []
+        let shown = settings.activeCategories
+            .flatMap { items(for: $0.id) }
+            .sorted { $0.pubDate > $1.pubDate }
+            .map(\.link)
+            .filter { seen.insert($0).inserted }
+        prefetcher.start(
+            links: Array(shown.prefix(Constants.Feed.maxOfflineArticles)),
+            keeping: newsItems.values.flatMap { $0.map(\.link) }
+        )
     }
 
     private func persistCache() async {
@@ -135,11 +270,10 @@ class RSSFeedParser: ObservableObject {
     /// and the XML parse must stay off the main actor.
     private nonisolated static func loadFeed(
         for category: NewsCategory,
-        using session: URLSession,
-        cutoffHours: Double
+        using session: URLSession
     ) async -> FeedResult {
         do {
-            let items = try await fetchNews(from: category.feedURL, using: session, cutoffHours: cutoffHours)
+            let items = try await fetchNews(from: category.feedURL, using: session)
             return FeedResult(categoryId: category.id, items: items, error: nil)
         } catch let error as AppError {
             // Skip 406 errors (Not Acceptable) - server doesn't serve this feed
@@ -154,8 +288,7 @@ class RSSFeedParser: ObservableObject {
 
     private nonisolated static func fetchNews(
         from urlString: String,
-        using session: URLSession,
-        cutoffHours: Double
+        using session: URLSession
     ) async throws -> [NewsItem] {
         guard let url = URL(string: urlString) else {
             throw AppError.invalidURL(urlString)
@@ -194,42 +327,29 @@ class RSSFeedParser: ObservableObject {
             throw AppError.noData
         }
 
-        // If no time filter, return all items
-        if cutoffHours == 0 {
-            return items
-        }
+        // Some feeds list the same article twice, which lists cannot show.
+        var seen: Set<String> = []
+        return Array(items.filter { seen.insert($0.id).inserted }.prefix(Constants.Feed.maxItemsPerCategory))
+    }
 
-        // Filter by date - return empty array if all items are filtered out (not an error)
-        let cutoffDate = Calendar.current.date(byAdding: .hour, value: Int(-cutoffHours), to: Date()) ?? Date()
-        return items.filter { $0.pubDate > cutoffDate }
-    }
-    
-    func setSettingsViewActive(_ active: Bool) {
-        isSettingsViewActive = active
-        
-        if !active {
-            Task {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                // Settings just closed, so honour whatever changed there.
-                await fetchAllFeeds(force: true)
-                isSettingsViewActive = false
-            }
-        }
-    }
-    
     func reset() {
-        newsItems.removeAll()
-        state = LoadingState.idle
-        loadingCategories.removeAll()
         refreshTask?.cancel()
         refreshTask = nil
+        fetchedCategoryIds = nil
+        newsItems.removeAll()
+        headlines.removeAll()
+        failedCategories.removeAll()
+        loadingCategories.removeAll()
+        isOffline = false
+        state = .idle
+        prefetcher?.start(links: [], keeping: [])
 
         if let cache {
             Task { await cache.clear() }
         }
     }
-    
+
     func resetState() {
-        state = LoadingState.idle
+        state = .idle
     }
-} 
+}

@@ -18,8 +18,12 @@ class Settings: ObservableObject {
         }
     }
     
-    private var pendingCategoryChanges: Set<String>?
-    private var pendingSourceChanges: Set<String>?
+    /// Whether article texts are saved for reading without a connection.
+    @Published var savesArticlesOffline: Bool {
+        didSet {
+            defaults.set(savesArticlesOffline, forKey: Constants.UserDefaults.savesArticlesOfflineKey)
+        }
+    }
     
     private let defaults = UserDefaults.standard
     
@@ -30,17 +34,19 @@ class Settings: ObservableObject {
     
     init() {
         // First initialize all stored properties
-        let storedHours = UserDefaults.standard.double(forKey: Constants.UserDefaults.cutoffHoursKey)
-        self.cutoffHours = storedHours == 0 ? 48.0 : storedHours
+        // 0 stands for "no limit", so it must not be mistaken for "not set".
+        self.cutoffHours = UserDefaults.standard
+            .object(forKey: Constants.UserDefaults.cutoffHoursKey) as? Double ?? 48.0
+        
+        self.savesArticlesOffline = UserDefaults.standard
+            .object(forKey: Constants.UserDefaults.savesArticlesOfflineKey) as? Bool ?? true
         
         // Initialize categories
         if let data = UserDefaults.standard.data(forKey: Constants.UserDefaults.selectedCategoriesKey),
            let decoded = try? JSONDecoder().decode(Set<String>.self, from: data) {
             self.selectedCategories = decoded
         } else {
-            self.selectedCategories = Set(NewsCategory.available
-                .filter { $0.sourceId == "srf" && ($0.id.contains("news") || $0.id == "srf_sport_all") }
-                .map { $0.id })
+            self.selectedCategories = NewsCategory.defaultCategories(forSources: NewsSource.defaultSources)
         }
         
         // Initialize sources
@@ -48,7 +54,7 @@ class Settings: ObservableObject {
            let decoded = try? JSONDecoder().decode(Set<String>.self, from: data) {
             self.selectedSources = decoded
         } else {
-            self.selectedSources = ["srf"]
+            self.selectedSources = NewsSource.defaultSources
         }
         
         // Initialize category order
@@ -73,7 +79,7 @@ class Settings: ObservableObject {
             }
         }
 
-        if defaults.double(forKey: Constants.UserDefaults.cutoffHoursKey) == 0 {
+        if defaults.object(forKey: Constants.UserDefaults.cutoffHoursKey) == nil {
             defaults.set(self.cutoffHours, forKey: Constants.UserDefaults.cutoffHoursKey)
         }
     }
@@ -97,10 +103,8 @@ class Settings: ObservableObject {
     #endif
     
     func resetToDefaults() {
-        selectedCategories = Set(NewsCategory.available
-            .filter { $0.sourceId == "srf" && ($0.id.contains("news") || $0.id == "srf_sport_all") }
-            .map { $0.id })
-        selectedSources = ["srf"]
+        selectedCategories = NewsCategory.defaultCategories(forSources: NewsSource.defaultSources)
+        selectedSources = NewsSource.defaultSources
         cutoffHours = 48.0
         
         // Speichert die Standardwerte
@@ -128,25 +132,34 @@ class Settings: ObservableObject {
         isFirstLaunch = true
     }
     
-    func beginSettingsSession() {
-        // Store current state as pending changes
-        pendingCategoryChanges = selectedCategories
-        pendingSourceChanges = selectedSources
-    }
-    
-    func commitSettingsChanges() {
-        // Only save if there were actual changes
-        if pendingCategoryChanges != selectedCategories {
-            saveSelectedCategories()
+    /// The categories to load, in display order.
+    var activeCategories: [NewsCategory] {
+        NewsCategory.available.filter {
+            selectedSources.contains($0.sourceId) && selectedCategories.contains($0.id)
         }
-        if pendingSourceChanges != selectedSources {
-            saveSelectedSources()
-        }
-        
-        // Clear pending changes
-        pendingCategoryChanges = nil
-        pendingSourceChanges = nil
     }
-    
-}
 
+    /// Switches to exactly these sources. A source without any selected
+    /// category starts with its defaults; earlier choices are kept.
+    func apply(sources: Set<String>) {
+        for sourceId in sources {
+            enableDefaultCategories(ifNoneSelectedFor: sourceId)
+        }
+        selectedSources = sources
+    }
+
+    func setSource(_ sourceId: String, enabled: Bool) {
+        if enabled {
+            enableDefaultCategories(ifNoneSelectedFor: sourceId)
+            selectedSources.insert(sourceId)
+        } else {
+            selectedSources.remove(sourceId)
+        }
+    }
+
+    private func enableDefaultCategories(ifNoneSelectedFor sourceId: String) {
+        let own = Set(NewsCategory.categories(forSource: sourceId).map(\.id))
+        guard own.isDisjoint(with: selectedCategories) else { return }
+        selectedCategories.formUnion(NewsCategory.defaultCategories(forSources: [sourceId]))
+    }
+}
