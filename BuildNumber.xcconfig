@@ -5,5 +5,5 @@
 // project level; none of them define CURRENT_PROJECT_VERSION themselves.
 //
 // Format: YYYYMMDDHHMM, which increases monotonically, as App Store Connect
-// requires. The marketing version (1.3) lives in the project, not here.
-CURRENT_PROJECT_VERSION = 202609260746
+// requires. The marketing version lives in the project, not here.
+CURRENT_PROJECT_VERSION = 202612301335
