@@ -32,7 +32,8 @@ struct NewsItem: Identifiable, Equatable, Sendable, Codable {
     static func stripHTML(from description: String) -> String {
         let range = NSRange(description.startIndex..., in: description)
         let withoutTags = htmlTagRegex.stringByReplacingMatches(in: description, range: range, withTemplate: "")
-        let decoded = (try? Entities.unescape(withoutTags)) ?? withoutTags
+        // Le Temps escapes some entities twice (`&amp;nbsp;`), hence two passes.
+        let decoded = (0..<2).reduce(withoutTags) { text, _ in (try? Entities.unescape(text)) ?? text }
         let collapsed = whitespaceRegex.stringByReplacingMatches(
             in: decoded,
             range: NSRange(decoded.startIndex..., in: decoded),

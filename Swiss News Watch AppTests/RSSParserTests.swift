@@ -316,6 +316,16 @@ final class RSSParserTests: XCTestCase {
         XCTAssertEqual(items.first?.cleanDescription, "L'art & la vie : 1 < 2")
     }
 
+    func testCleanDescriptionDecodesDoublyEscapedEntities() async throws {
+        let items = try await parseTestFeed(feed(withItemBody: """
+            <title>Titel</title>
+            <description><![CDATA[Le 4&amp;nbsp;janvier]]></description>
+            <guid>g1</guid>
+        """))
+
+        XCTAssertEqual(items.first?.cleanDescription, "Le 4 janvier")
+    }
+
     func testCleanDescriptionStripsMarkupAndCollapsesWhitespace() async throws {
         let items = try await parseTestFeed(feed(withItemBody: """
             <title>Titel</title>
