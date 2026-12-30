@@ -6,4 +6,4 @@
 //
 // Format: YYYYMMDDHHMM, which increases monotonically, as App Store Connect
 // requires. The marketing version lives in the project, not here.
-CURRENT_PROJECT_VERSION = 202612301422
+CURRENT_PROJECT_VERSION = 202612301443
