@@ -106,6 +106,10 @@ private struct ArticleRowView: View {
     let articleLoader: ArticleLoader
     @Binding var isViewingArticle: Bool
     
+    /// Fits a normal summary. Le Temps and Swissinfo send up to whole articles
+    /// instead, which would push the next headline many screens down.
+    private static let maxSummaryLines = 8
+
     /// Shared across rows — a stored property would allocate a formatter every
     /// time the row struct is rebuilt during scrolling.
     private static let dateFormatter: DateFormatter = {
@@ -136,8 +140,8 @@ private struct ArticleRowView: View {
             
             Text(item.cleanDescription)
                 .font(.body)
+                .lineLimit(Self.maxSummaryLines)
                 .fixedSize(horizontal: false, vertical: true)
-                .lineLimit(nil)
                 .opacity(readArticlesManager.isRead(item.link) ? Constants.UI.readArticleOpacity : 1)
             
             HStack {
