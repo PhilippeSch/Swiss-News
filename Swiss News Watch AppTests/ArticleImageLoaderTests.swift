@@ -79,6 +79,35 @@ final class ArticleImageLoaderTests: XCTestCase {
         }
     }
 
+    // MARK: - WebP
+
+    /// The Local marks the format with `@webp` instead of a file extension.
+    func testWebPMarkerWithAtSignLoadsTheJPEGVariant() async throws {
+        let data = try XCTUnwrap(makeJPEG(width: 120, height: 90))
+        StubURLProtocol.responder = { request in
+            request.url!.absoluteString.hasSuffix("@jpg") ? (200, data) : (200, Data("webp".utf8))
+        }
+        let url = try XCTUnwrap(URL(string: "https://cdn.test/plain/foto.jpeg@webp"))
+
+        _ = try await ArticleImageLoader.load(url, using: StubURLProtocol.makeSession())
+
+        XCTAssertEqual(StubURLProtocol.requestedURLs.map(\.absoluteString), ["https://cdn.test/plain/foto.jpeg@jpg"])
+    }
+
+    /// Tamedia serves a JPEG under the `.webp` name and has no `.jpg` variant.
+    func testFallsBackToTheOriginalWhenThereIsNoJPEGVariant() async throws {
+        let data = try XCTUnwrap(makeJPEG(width: 120, height: 90))
+        StubURLProtocol.responder = { request in
+            request.url!.pathExtension == "webp" ? (200, data) : (404, Data())
+        }
+        let item = NewsItem(
+            title: "Titel", description: "Text", pubDate: Date(), link: "https://test.ch/1", guid: "1",
+            imageUrl: URL(string: "https://cdn.test/foto.webp")
+        )
+
+        _ = try await ArticleImageLoader.load(XCTUnwrap(item.imageUrl), using: StubURLProtocol.makeSession())
+    }
+
     // MARK: - Caching
 
     func testCacheRoundTrip() throws {

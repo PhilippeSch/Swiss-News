@@ -21,7 +21,7 @@ struct NewsItem: Identifiable, Equatable, Sendable, Codable {
         self.pubDate = pubDate
         self.link = link
         self.guid = guid
-        self.imageUrl = imageUrl.map(Self.watchCompatibleURL)
+        self.imageUrl = imageUrl
     }
 
     /// Tags that separate text, unlike inline ones such as `<b>`.
@@ -54,14 +54,6 @@ struct NewsItem: Identifiable, Equatable, Sendable, Codable {
             withTemplate: " "
         )
         return collapsed.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// watchOS cannot decode WebP, so ask the CDN for the JPEG variant instead.
-    private static func watchCompatibleURL(_ url: URL) -> URL {
-        let urlString = url.absoluteString
-        guard urlString.hasSuffix(".webp") else { return url }
-        let jpgUrlString = urlString.replacingOccurrences(of: ".webp", with: ".jpg")
-        return URL(string: jpgUrlString) ?? url
     }
 
     static func == (lhs: NewsItem, rhs: NewsItem) -> Bool {

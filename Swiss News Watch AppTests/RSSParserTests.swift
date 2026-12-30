@@ -504,14 +504,14 @@ final class RSSParserTests: XCTestCase {
         XCTAssertNil(items.first?.imageUrl)
     }
 
-    func testWebPImageIsRewrittenToJPEGForWatchOS() async throws {
+    func testWebPImageKeepsItsOriginalAddress() async throws {
         let items = try await parseTestFeed(feed(withItemBody: """
             <title>Titel</title>
             <description>Text</description>
             <media:content url="https://cdn.test/bild.webp" type="image/webp"/>
             <guid>g1</guid>
         """))
-        XCTAssertEqual(items.first?.imageUrl?.absoluteString, "https://cdn.test/bild.jpg")
+        XCTAssertEqual(items.first?.imageUrl?.absoluteString, "https://cdn.test/bild.webp")
     }
 
     func testDescriptionNoLongerCarriesSyntheticEnclosure() async throws {

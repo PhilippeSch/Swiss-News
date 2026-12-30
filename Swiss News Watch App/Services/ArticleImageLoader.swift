@@ -55,7 +55,25 @@ enum ArticleImageLoader {
     /// Downloads and downsamples in one step. Not actor-isolated, so the decode
     /// stays off the main actor.
     static func load(_ url: URL, using session: URLSession? = nil) async throws -> UIImage {
-        let (data, response) = try await (session ?? AppURLSession.default).data(from: url)
+        let session = session ?? AppURLSession.default
+        // Some servers have no JPEG variant, but send a JPEG under the WebP name.
+        if let jpegURL = jpegVariant(of: url), let image = try? await fetch(jpegURL, using: session) {
+            return image
+        }
+        try Task.checkCancellation()
+        return try await fetch(url, using: session)
+    }
+
+    /// watchOS cannot decode WebP, so ask the server for a JPEG instead. The
+    /// format is either the file extension or, at The Local, an `@webp` marker.
+    private static func jpegVariant(of url: URL) -> URL? {
+        let address = url.absoluteString
+        guard address.hasSuffix(".webp") || address.hasSuffix("@webp") else { return nil }
+        return URL(string: address.dropLast("webp".count) + "jpg")
+    }
+
+    private static func fetch(_ url: URL, using session: URLSession) async throws -> UIImage {
+        let (data, response) = try await session.data(from: url)
 
         if let http = response as? HTTPURLResponse, http.statusCode != 200 {
             throw LoadError.badResponse
