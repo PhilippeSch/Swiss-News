@@ -27,13 +27,18 @@ enum ArticleExtractor {
     /// Page furniture that sits inside article containers.
     private static let clutter = [
         "nav, footer, aside, form, figure, script, style, noscript",
-        ".teaser-wide-card, .comment-disabled-notice, .author, [class*=article-translations]"
+        ".teaser-wide-card, .comment-disabled-notice, .author, [class*=article-translations]",
+        // Swissinfo: voice selection, link lists, notices about the publisher.
+        ".read-aloud, .links-list, .preferred-on-google, .jti-certification",
+        // RSI: age of the article and photo credits.
+        ".infobarElement"
     ].joined(separator: ", ")
 
     /// Lines publishers append to their articles, matched by how they start.
     private static let boilerplate = [
         "Noch keine Kommentare",
         "Weitere Newsletter", "Autres newsletters",
+        "+Get the most important news", "+ Get the most important news",
         "Fehler gefunden?", "Vous avez trouvé une erreur",
         "-30% sur tous les abonnements",
         "Mehr Swissinfo-Artikel in Ihren Google",

@@ -97,6 +97,35 @@ final class ArticleExtractorTests: XCTestCase {
         XCTAssertFalse(article.isPaywalled)
     }
 
+    func testSwissinfoToolsAreNotPartOfTheArticle() throws {
+        let html = """
+        <div class="article-main">
+          <div class="read-aloud"><ul><li>English (US)</li><li>English (British)</li></ul></div>
+          <p>+Get the most important news from Switzerland in your inbox</p>
+          <p>Erster Absatz.</p>
+          <div class="links-list"><ul><li>Noch ein Artikel</li></ul></div>
+          <p>Zweiter Absatz.</p>
+        </div>
+        """
+
+        let article = try extract(html, "https://www.swissinfo.ch/eng/1")
+
+        XCTAssertEqual(article.text, "Erster Absatz.\n\nZweiter Absatz.")
+    }
+
+    func testRSIInfoBarIsNotPartOfTheArticle() throws {
+        let html = """
+        <article>
+          <ul><li class="infobarElement flex">22 minuti fa</li><li class="infobarElement flex">Reuters</li></ul>
+          <p>Primo paragrafo.</p>
+        </article>
+        """
+
+        let article = try extract(html, "https://www.rsi.ch/s/1")
+
+        XCTAssertEqual(article.text, "Primo paragrafo.")
+    }
+
     func testPicksTheFullestArticleElement() throws {
         let article = try extract("<article><p>Teaser</p></article><article><p>Der eigentliche Artikel.</p></article>")
         XCTAssertEqual(article.text, "Der eigentliche Artikel.")
