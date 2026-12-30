@@ -40,7 +40,9 @@ unit and UI test targets. The repository is public on GitHub.
    starts on such a branch, rename it (`git branch -m`) before the first push.
 2. **Build number.** `BuildNumber.xcconfig` is the single source of the build
    number (`CURRENT_PROJECT_VERSION`, format `YYYYMMDDHHMM`). The "Set Build
-   Number" run-script phase of the watch target rewrites it on every build.
+   Number" run-script phase of the watch target rewrites it on every build and
+   stamps the watch app. The "Copy Build Number" phase of the iOS container
+   then takes the number over from the embedded watch app, so both always match.
    Every change carries a fresh build number, committed as the last, separate
    commit named `update build number`. Keep the file out of feature commits.
 3. **Docs.** Check `README.md` and the docs (`privacy-policy.md`, the issue
