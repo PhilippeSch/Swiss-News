@@ -143,7 +143,7 @@
 			buildPhases = (
 				37D7080C2D84384800707EBC /* Resources */,
 				37D7083D2D84384900707EBC /* Embed Watch Content */,
-				372B1AA32EFE96F7004E3FED /* Set Build Number */,
+				37AA10022F0000010000AAA1 /* Copy Build Number */,
 			);
 			buildRules = (
 			);
@@ -164,6 +164,7 @@
 				37D708102D84384800707EBC /* Sources */,
 				37D708112D84384800707EBC /* Frameworks */,
 				37D708122D84384800707EBC /* Resources */,
+				372B1AA32EFE96F7004E3FED /* Set Build Number */,
 			);
 			buildRules = (
 			);
@@ -322,6 +323,7 @@
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
 			);
 			name = "Set Build Number";
 			outputFileListPaths = (
@@ -331,6 +333,26 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "#!/bin/sh\nset -euo pipefail\n\n# Rewrites the single CURRENT_PROJECT_VERSION line in BuildNumber.xcconfig,\n# which every target inherits from the project level. Nothing else changes.\nCONFIG=\"${SRCROOT}/BuildNumber.xcconfig\"\nTIMESTAMP=$(date \"+%Y%m%d%H%M\")\n\nif [ ! -f \"$CONFIG\" ]; then\n    echo \"error: $CONFIG not found\" >&2\n    exit 1\nfi\n\nif ! grep -q \"^CURRENT_PROJECT_VERSION = \" \"$CONFIG\"; then\n    echo \"error: no CURRENT_PROJECT_VERSION line in $CONFIG\" >&2\n    exit 1\nfi\n\n# Write via a temp file so a failure cannot truncate the config.\nTMP=$(mktemp)\nsed \"s/^CURRENT_PROJECT_VERSION = .*/CURRENT_PROJECT_VERSION = ${TIMESTAMP}/\" \"$CONFIG\" > \"$TMP\"\nmv \"$TMP\" \"$CONFIG\"\n\nWRITTEN=$(sed -n \"s/^CURRENT_PROJECT_VERSION = //p\" \"$CONFIG\")\nif [ \"$WRITTEN\" != \"$TIMESTAMP\" ]; then\n    echo \"error: build number not written, file still says '${WRITTEN}'\" >&2\n    exit 1\nfi\n\n# Build settings were already resolved when this phase runs, so stamp the\n# product too. Without this the app would carry the previous build's number.\nPLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\nif [ -f \"$PLIST\" ]; then\n    /usr/libexec/PlistBuddy -c \"Set :CFBundleVersion ${TIMESTAMP}\" \"$PLIST\"\n    echo \"Build number set to ${TIMESTAMP} (config and product)\"\nelse\n    echo \"Build number set to ${TIMESTAMP} (config only; product plist not written yet)\"\nfi\n";
+		};
+		37AA10022F0000010000AAA1 /* Copy Build Number */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+				"$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)",
+			);
+			name = "Copy Build Number";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "#!/bin/sh\nset -euo pipefail\n\n# Gives the container the build number of the embedded watch app. App Store\n# Connect requires both to match, and the \"Set Build Number\" phase of the watch\n# target writes the number after the build settings were resolved.\nWATCH_PLIST=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Watch/Swiss News Watch App.app/Info.plist\"\nPLIST=\"${TARGET_BUILD_DIR}/${INFOPLIST_PATH}\"\n\nNUMBER=$(/usr/libexec/PlistBuddy -c \"Print :CFBundleVersion\" \"$WATCH_PLIST\")\n/usr/libexec/PlistBuddy -c \"Set :CFBundleVersion ${NUMBER}\" \"$PLIST\"\necho \"Container build number set to ${NUMBER}\"\n";
 		};
 /* End PBXShellScriptBuildPhase section */
 
@@ -513,6 +535,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_ASSET_PATHS = "\"Swiss News Watch App/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Swiss News";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
@@ -541,6 +564,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_ASSET_PATHS = "\"Swiss News Watch App/Preview Content\"";
 				ENABLE_PREVIEWS = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = NO;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_KEY_CFBundleDisplayName = "Swiss News";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
