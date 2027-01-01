@@ -221,16 +221,22 @@ private struct HeaderView: View {
     
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("Swiss News")
-                .font(.title3)
-                .fontWeight(.bold)
-                .accessibilityIdentifier("appHeader")
+            HStack(spacing: 6) {
+                Text("Swiss News")
+                    .font(.title3)
+                    .fontWeight(.bold)
+                    .accessibilityIdentifier("appHeader")
+                // The only sign of saving. Beside the title, where nothing
+                // moves when it comes and goes.
+                if prefetcher.isSaving {
+                    Image(systemName: "arrow.down.circle")
+                        .font(.system(size: 11))
+                        .foregroundColor(.gray)
+                        .accessibilityLabel(Text("Artikel werden offline gespeichert"))
+                }
+            }
             if rssParser.state.isLoading {
-                Text("News Feeds updating...")
-                    .font(.caption2)
-                    .foregroundColor(.gray)
-            } else if let progress = prefetcher.progress {
-                Text("Offline speichern: \(progress.done)/\(progress.total)")
+                Text("Wird aktualisiert...")
                     .font(.caption2)
                     .foregroundColor(.gray)
             } else if rssParser.isOffline, let lastUpdate {
@@ -247,6 +253,9 @@ private struct HeaderView: View {
                     .foregroundColor(.gray)
             }
         }
+        // The list below must not jump when the status gets longer or shorter.
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: -20, leading: 15, bottom: -8, trailing: 15))

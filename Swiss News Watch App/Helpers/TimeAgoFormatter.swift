@@ -20,6 +20,6 @@ func timeAgoText(from date: Date, relativeTo now: Date = Date()) -> String {
         let minuteText = minutes == 1 ? String(localized: "Minute") : String(localized: "Minuten")
         return String(localized: "vor \(minutes) \(minuteText)")
     } else {
-        return String(localized: "gerade jetzt")
+        return String(localized: "jetzt")
     }
 }

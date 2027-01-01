@@ -5,13 +5,9 @@ import Foundation
 /// take the most data and storage.
 @MainActor
 final class ArticlePrefetcher: ObservableObject {
-    struct Progress: Equatable {
-        let done: Int
-        let total: Int
-    }
-
-    /// Nil while nothing is being saved.
-    @Published private(set) var progress: Progress?
+    /// Only whether, not how far: saving runs in the background and is nothing
+    /// to wait for.
+    @Published private(set) var isSaving = false
 
     /// Parsing pages is heavy for a watch, so this stays low.
     private static let maxConcurrentDownloads = 2
@@ -45,7 +41,7 @@ final class ArticlePrefetcher: ObservableObject {
     func cancel() {
         task?.cancel()
         task = nil
-        progress = nil
+        isSaving = false
     }
 
     func waitUntilFinished() async {
@@ -57,9 +53,8 @@ final class ArticlePrefetcher: ObservableObject {
         let missing = await loader.store.missing(from: links).filter { !unreadableLinks.contains($0) }
         guard !missing.isEmpty, !Task.isCancelled else { return }
 
-        progress = Progress(done: 0, total: missing.count)
+        isSaving = true
         let loader = loader
-        var done = 0
         var connectionFailures = 0
 
         await withTaskGroup(of: (String, Outcome).self) { group in
@@ -71,9 +66,6 @@ final class ArticlePrefetcher: ObservableObject {
 
             while let (link, outcome) = await group.next() {
                 guard !Task.isCancelled else { break }
-                done += 1
-                progress = Progress(done: done, total: missing.count)
-
                 switch outcome {
                 case .saved:
                     connectionFailures = 0
@@ -94,9 +86,9 @@ final class ArticlePrefetcher: ObservableObject {
             }
         }
 
-        // A cancelled run must not clear the progress of the one replacing it.
+        // A cancelled run must not clear the state of the one replacing it.
         if !Task.isCancelled {
-            progress = nil
+            isSaving = false
         }
     }
 

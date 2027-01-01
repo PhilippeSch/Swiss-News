@@ -34,7 +34,28 @@ final class ArticleOfflineTests: XCTestCase {
         let missing = await reopened.missing(from: ["https://a.ch/1", "https://a.ch/2", "https://a.ch/3"])
         XCTAssertEqual(saved?.article.text, "Der ganze Text.")
         XCTAssertEqual(missing, ["https://a.ch/3"])
-        XCTAssertNil(prefetcher.progress)
+        XCTAssertFalse(prefetcher.isSaving)
+    }
+
+    func testFeedsCountAsUpdatedWhileTextsAreStillBeingSaved() async throws {
+        let settings = Settings()
+        settings.selectedSources = ["srf"]
+        settings.selectedCategories = ["srf_news_all"]
+        StubURLProtocol.responder = { _ in (200, FeedFixture.feed()) }
+        StubURLProtocol.hangs = { $0.url?.host() == "test.ch" }
+        let parser = RSSFeedParser(
+            settings: settings, urlSession: StubURLProtocol.makeSession(), cache: nil, prefetcher: prefetcher
+        )
+
+        await parser.fetchAllFeeds()
+        // Saving starts with low priority, so give it time on a busy computer.
+        for _ in 0..<50 where !prefetcher.isSaving {
+            try await Task.sleep(for: .seconds(0.1))
+        }
+
+        XCTAssertTrue(prefetcher.isSaving)
+        XCTAssertFalse(parser.state.isLoading)
+        XCTAssertNotNil(parser.state.lastUpdate)
     }
 
     func testSavedArticlesAreNotDownloadedAgain() async {

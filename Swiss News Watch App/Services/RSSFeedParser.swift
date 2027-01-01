@@ -135,7 +135,7 @@ class RSSFeedParser: ObservableObject {
                Date().timeIntervalSince(lastUpdate) < Constants.Network.cacheValidityDuration {
                 fetchedCategoryIds = Set(settings.activeCategories.map(\.id))
                 // Nothing to refresh, so carry on where saving was interrupted.
-                if prefetcher?.progress == nil {
+                if prefetcher?.isSaving != true {
                     saveArticlesOffline()
                 }
                 return
